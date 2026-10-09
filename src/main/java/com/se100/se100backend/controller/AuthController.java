@@ -1,0 +1,34 @@
+package com.se100.se100backend.controller;
+
+import com.se100.se100backend.dto.ApiResponse;
+import com.se100.se100backend.dto.LoginRequest;
+import com.se100.se100backend.dto.LoginResponse;
+import com.se100.se100backend.service.AuthService;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
+import lombok.RequiredArgsConstructor;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.*;
+
+@RestController
+@RequestMapping("/api/v1/auth")
+@RequiredArgsConstructor
+@Tag(name = "Authentication", description = "Các API xác thực và phân quyền người dùng")
+public class AuthController {
+
+    private final AuthService authService;
+
+    @Operation(summary = "Kiểm tra trạng thái kết nối backend (Public)")
+    @GetMapping("/ping")
+    public ResponseEntity<ApiResponse<String>> ping() {
+        return ResponseEntity.ok(ApiResponse.success("Hệ thống Hỗ trợ tâm lý & SOS sinh viên SE100 Backend đang hoạt động!"));
+    }
+
+    @Operation(summary = "Đăng nhập hệ thống (Sinh viên, Chuyên viên, Người liên hệ, Quản trị viên)")
+    @PostMapping("/login")
+    public ResponseEntity<ApiResponse<LoginResponse>> login(@Valid @RequestBody LoginRequest request) {
+        LoginResponse response = authService.login(request);
+        return ResponseEntity.ok(ApiResponse.success("Đăng nhập thành công", response));
+    }
+}

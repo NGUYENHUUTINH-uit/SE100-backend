@@ -1,0 +1,49 @@
+package com.se100.se100backend.exception;
+
+import lombok.Getter;
+import org.springframework.http.HttpStatus;
+
+@Getter
+public enum ErrorCode {
+    // Lỗi hệ thống chung (10xx)
+    UNCATEGORIZED_EXCEPTION(9999, "Lỗi không xác định từ hệ thống", HttpStatus.INTERNAL_SERVER_ERROR),
+    INVALID_KEY(1001, "Khóa thông điệp không hợp lệ", HttpStatus.BAD_REQUEST),
+    UNAUTHENTICATED(1002, "Chưa xác thực, vui lòng đăng nhập", HttpStatus.UNAUTHORIZED),
+    UNAUTHORIZED(1003, "Bạn không có quyền truy cập chức năng này", HttpStatus.FORBIDDEN),
+    INVALID_REQUEST(1004, "Dữ liệu yêu cầu không hợp lệ", HttpStatus.BAD_REQUEST),
+
+    // Lỗi người dùng & sinh viên (20xx)
+    USER_NOT_EXISTED(2001, "Người dùng không tồn tại", HttpStatus.NOT_FOUND),
+    USER_EXISTED(2002, "Tên đăng nhập đã tồn tại trong hệ thống", HttpStatus.CONFLICT),
+    STUDENT_ROSTER_NOT_FOUND(2003, "Mã sinh viên hoặc email trường không nằm trong danh sách trường cung cấp", HttpStatus.BAD_REQUEST),
+    STUDENT_NOT_VERIFIED(2004, "Sinh viên chưa xác minh email hoặc chưa đồng ý đủ 4 phạm vi thu thập dữ liệu", HttpStatus.BAD_REQUEST),
+    ROLE_IMMUTABLE(2005, "Không được phép thay đổi vai trò tài khoản", HttpStatus.BAD_REQUEST),
+
+    // Lỗi người liên hệ khẩn cấp (30xx)
+    CONTACT_MAX_LIMIT(3001, "Mỗi sinh viên chỉ được đăng ký tối đa 2 người liên hệ khẩn cấp", HttpStatus.BAD_REQUEST),
+    CONTACT_NOT_FOUND(3002, "Không tìm thấy người liên hệ khẩn cấp", HttpStatus.NOT_FOUND),
+    CONTACT_NOT_VERIFIED(3003, "Người liên hệ chưa được xác minh số điện thoại hoặc chưa cấp quyền nhận cảnh báo", HttpStatus.BAD_REQUEST),
+    OTP_INVALID_OR_EXPIRED(3004, "Mã OTP không chính xác hoặc đã hết hạn", HttpStatus.BAD_REQUEST),
+
+    // Lỗi Lịch hẹn & Tham vấn (40xx)
+    SLOT_ALREADY_BOOKED(4001, "Suất trống này đã có lịch hẹn được đặt", HttpStatus.CONFLICT),
+    APPOINTMENT_NOT_FOUND(4002, "Không tìm thấy lịch hẹn", HttpStatus.NOT_FOUND),
+    APPOINTMENT_TIME_INVALID(4003, "Thời gian đặt lịch không hợp lệ hoặc đã qua", HttpStatus.BAD_REQUEST),
+    CANNOT_CANCEL_PAST_APPOINTMENT(4004, "Chỉ được hủy hoặc đổi lịch trước giờ hẹn", HttpStatus.BAD_REQUEST),
+
+    // Lỗi Yêu cầu hỗ trợ & SOS (50xx)
+    REQUEST_NOT_FOUND(5001, "Không tìm thấy yêu cầu hỗ trợ hoặc sự kiện SOS", HttpStatus.NOT_FOUND),
+    DUPLICATE_SOS_REQUEST(5002, "Yêu cầu SOS gửi lặp đã được tiếp nhận xử lý", HttpStatus.CONFLICT),
+    EVENT_ALREADY_CLOSED(5003, "Sự kiện hỗ trợ đã đóng, không thể thao tác thêm", HttpStatus.BAD_REQUEST),
+    CANNOT_CLOSE_WITHOUT_CALL_LOG(5004, "Sự kiện SOS chưa có nhật ký gọi điện thoại cho sinh viên, không thể đóng", HttpStatus.BAD_REQUEST);
+
+    private final int code;
+    private final String message;
+    private final HttpStatus httpStatus;
+
+    ErrorCode(int code, String message, HttpStatus httpStatus) {
+        this.code = code;
+        this.message = message;
+        this.httpStatus = httpStatus;
+    }
+}
