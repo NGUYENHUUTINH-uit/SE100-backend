@@ -32,6 +32,10 @@ build/
 ### VS Code ###
 .vscode/
 
-src/main/resources/application.yaml
+### Environment Secrets ###
+.env
+.env.local
+*.env
 
+### Internal Documents ###
 docs/
