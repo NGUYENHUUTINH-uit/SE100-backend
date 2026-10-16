@@ -6,8 +6,6 @@ import lombok.experimental.FieldDefaults;
 
 @Data
 @Builder
-@NoArgsConstructor
-@AllArgsConstructor
 @FieldDefaults(level = AccessLevel.PRIVATE)
 public class LoginResponse {
 
@@ -16,4 +14,15 @@ public class LoginResponse {
     Integer userId;
     String username;
     UserRole role;
+
+    public LoginResponse() {
+    }
+
+    public LoginResponse(String accessToken, String tokenType, Integer userId, String username, UserRole role) {
+        this.accessToken = accessToken;
+        this.tokenType = tokenType;
+        this.userId = userId;
+        this.username = username;
+        this.role = role;
+    }
 }

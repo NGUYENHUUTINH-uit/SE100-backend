@@ -9,8 +9,6 @@ import lombok.experimental.FieldDefaults;
 @Getter
 @Setter
 @Builder
-@NoArgsConstructor
-@AllArgsConstructor
 @FieldDefaults(level = AccessLevel.PRIVATE)
 @Entity
 @Table(name = "\"Users\"")
@@ -35,4 +33,15 @@ public class User extends BaseEntity {
     @Enumerated(EnumType.STRING)
     @Column(name = "\"Status\"", nullable = false)
     UserStatus status = UserStatus.PENDING;
+
+    public User() {
+    }
+
+    public User(Integer userId, String username, String passwordHash, UserRole role, UserStatus status) {
+        this.userId = userId;
+        this.username = username;
+        this.passwordHash = passwordHash;
+        this.role = role;
+        this.status = status != null ? status : UserStatus.PENDING;
+    }
 }
