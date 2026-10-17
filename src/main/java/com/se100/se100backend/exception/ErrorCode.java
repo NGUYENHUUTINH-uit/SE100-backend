@@ -11,6 +11,9 @@ public enum ErrorCode {
     UNAUTHENTICATED(1002, "Chưa xác thực, vui lòng đăng nhập", HttpStatus.UNAUTHORIZED),
     UNAUTHORIZED(1003, "Bạn không có quyền truy cập chức năng này", HttpStatus.FORBIDDEN),
     INVALID_REQUEST(1004, "Dữ liệu yêu cầu không hợp lệ", HttpStatus.BAD_REQUEST),
+    INVALID_CREDENTIALS(1005, "Tên đăng nhập hoặc mật khẩu không chính xác", HttpStatus.UNAUTHORIZED),
+    STAFF_ONLY(1006, "Cổng này chỉ dành cho Chuyên viên và Quản trị viên", HttpStatus.FORBIDDEN),
+    REFRESH_TOKEN_INVALID(1007, "Phiên đăng nhập không hợp lệ hoặc đã hết hạn, vui lòng đăng nhập lại", HttpStatus.UNAUTHORIZED),
 
     // Lỗi người dùng & sinh viên (20xx)
     USER_NOT_EXISTED(2001, "Người dùng không tồn tại", HttpStatus.NOT_FOUND),
@@ -18,6 +21,11 @@ public enum ErrorCode {
     STUDENT_ROSTER_NOT_FOUND(2003, "Mã sinh viên hoặc email trường không nằm trong danh sách trường cung cấp", HttpStatus.BAD_REQUEST),
     STUDENT_NOT_VERIFIED(2004, "Sinh viên chưa xác minh email hoặc chưa đồng ý đủ 4 phạm vi thu thập dữ liệu", HttpStatus.BAD_REQUEST),
     ROLE_IMMUTABLE(2005, "Không được phép thay đổi vai trò tài khoản", HttpStatus.BAD_REQUEST),
+    ACCOUNT_NOT_ACTIVATED(2006, "Tài khoản chưa được kích hoạt", HttpStatus.FORBIDDEN),
+    ACCOUNT_LOCKED(2007, "Tài khoản đã bị khóa hoặc tạm ngưng, vui lòng liên hệ quản trị viên", HttpStatus.FORBIDDEN),
+    CURRENT_PASSWORD_INCORRECT(2008, "Mật khẩu hiện tại không chính xác", HttpStatus.BAD_REQUEST),
+    PASSWORD_SAME_AS_OLD(2009, "Mật khẩu mới phải khác mật khẩu hiện tại", HttpStatus.BAD_REQUEST),
+    PASSWORD_CONFIRM_MISMATCH(2010, "Xác nhận mật khẩu mới không khớp", HttpStatus.BAD_REQUEST),
 
     // Lỗi người liên hệ khẩn cấp (30xx)
     CONTACT_MAX_LIMIT(3001, "Mỗi sinh viên chỉ được đăng ký tối đa 2 người liên hệ khẩn cấp", HttpStatus.BAD_REQUEST),

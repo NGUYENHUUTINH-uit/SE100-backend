@@ -23,7 +23,11 @@ public class SecurityConfig {
     private final JwtAuthenticationEntryPoint authenticationEntryPoint;
 
     private static final String[] PUBLIC_ENDPOINTS = {
-            "/api/v1/auth/**",
+            "/api/v1/auth/ping",
+            "/api/v1/auth/login",
+            "/api/v1/auth/staff/login",
+            "/api/v1/auth/refresh",
+            "/api/v1/auth/logout",
             "/v3/api-docs",
             "/v3/api-docs/**",
             "/swagger-ui/**",

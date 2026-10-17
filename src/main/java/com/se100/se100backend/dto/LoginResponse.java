@@ -13,7 +13,11 @@ public class LoginResponse {
 
     String accessToken;
     String tokenType;
+    /** Thời hạn access token (giây) */
+    Long expiresIn;
+    String refreshToken;
     Integer userId;
     String username;
+    String fullName;
     UserRole role;
 }

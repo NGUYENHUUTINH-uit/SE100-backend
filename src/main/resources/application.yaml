@@ -24,6 +24,7 @@ app:
   jwt:
     secret: ${JWT_SECRET}
     expiration: ${JWT_EXPIRATION:86400000} # 24 giờ tính bằng milliseconds
+    refresh-expiration: ${JWT_REFRESH_EXPIRATION:604800000} # 7 ngày tính bằng milliseconds
 
 # Cấu hình Swagger OpenAPI
 springdoc:

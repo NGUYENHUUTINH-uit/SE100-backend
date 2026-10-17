@@ -1,14 +1,14 @@
 package com.se100.se100backend.controller;
 
-import com.se100.se100backend.dto.ApiResponse;
-import com.se100.se100backend.dto.LoginRequest;
-import com.se100.se100backend.dto.LoginResponse;
+import com.se100.se100backend.dto.*;
+import com.se100.se100backend.entity.User;
 import com.se100.se100backend.service.AuthService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
 @RestController
@@ -30,5 +30,40 @@ public class AuthController {
     public ResponseEntity<ApiResponse<LoginResponse>> login(@Valid @RequestBody LoginRequest request) {
         LoginResponse response = authService.login(request);
         return ResponseEntity.ok(ApiResponse.success("Đăng nhập thành công", response));
+    }
+
+    @Operation(summary = "Đăng nhập cổng nhân sự (chỉ Chuyên viên và Quản trị viên)")
+    @PostMapping("/staff/login")
+    public ResponseEntity<ApiResponse<LoginResponse>> staffLogin(@Valid @RequestBody LoginRequest request) {
+        LoginResponse response = authService.staffLogin(request);
+        return ResponseEntity.ok(ApiResponse.success("Đăng nhập thành công", response));
+    }
+
+    @Operation(summary = "Cấp lại access token bằng refresh token (refresh token cũ bị thu hồi)")
+    @PostMapping("/refresh")
+    public ResponseEntity<ApiResponse<LoginResponse>> refresh(@Valid @RequestBody RefreshTokenRequest request) {
+        LoginResponse response = authService.refresh(request);
+        return ResponseEntity.ok(ApiResponse.success("Làm mới phiên đăng nhập thành công", response));
+    }
+
+    @Operation(summary = "Đăng xuất: thu hồi refresh token")
+    @PostMapping("/logout")
+    public ResponseEntity<ApiResponse<Void>> logout(@Valid @RequestBody RefreshTokenRequest request) {
+        authService.logout(request);
+        return ResponseEntity.ok(ApiResponse.success("Đăng xuất thành công", null));
+    }
+
+    @Operation(summary = "Thông tin tài khoản đang đăng nhập")
+    @GetMapping("/me")
+    public ResponseEntity<ApiResponse<MeResponse>> me(@AuthenticationPrincipal User user) {
+        return ResponseEntity.ok(ApiResponse.success(authService.getCurrentUser(user)));
+    }
+
+    @Operation(summary = "Đổi mật khẩu (đăng xuất khỏi mọi thiết bị khác)")
+    @PutMapping("/me/password")
+    public ResponseEntity<ApiResponse<Void>> changePassword(@AuthenticationPrincipal User user,
+                                                            @Valid @RequestBody ChangePasswordRequest request) {
+        authService.changePassword(user, request);
+        return ResponseEntity.ok(ApiResponse.success("Đổi mật khẩu thành công, vui lòng đăng nhập lại trên các thiết bị khác", null));
     }
 }

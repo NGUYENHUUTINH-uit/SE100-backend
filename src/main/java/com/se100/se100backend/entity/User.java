@@ -35,4 +35,9 @@ public class User extends BaseEntity {
     @Enumerated(EnumType.STRING)
     @Column(name = "\"Status\"", nullable = false)
     UserStatus status = UserStatus.PENDING;
+
+    /** Tài khoản được phép sử dụng hệ thống: đang ACTIVE và chưa bị xóa mềm */
+    public boolean isActive() {
+        return status == UserStatus.ACTIVE && !isDeleted();
+    }
 }
