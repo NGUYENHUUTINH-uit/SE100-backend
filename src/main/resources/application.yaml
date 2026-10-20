@@ -26,6 +26,12 @@ app:
     expiration: ${JWT_EXPIRATION:86400000} # 24 giờ tính bằng milliseconds
     refresh-expiration: ${JWT_REFRESH_EXPIRATION:604800000} # 7 ngày tính bằng milliseconds
 
+  firebase:
+    # Đường dẫn file JSON service account. Để trống thì API đăng ký người liên hệ trả 503
+    credentials-path: ${FIREBASE_CREDENTIALS_PATH:}
+    # ID token phải được cấp từ lần nhập OTP trong khoảng này (giây)
+    max-auth-age-seconds: ${FIREBASE_MAX_AUTH_AGE_SECONDS:600}
+
 # Cấu hình Swagger OpenAPI
 springdoc:
   api-docs:

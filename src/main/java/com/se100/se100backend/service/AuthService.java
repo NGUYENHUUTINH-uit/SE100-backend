@@ -10,6 +10,15 @@ public interface AuthService {
     /** Đăng nhập cổng nhân sự: chỉ COUNSELOR và ADMIN */
     LoginResponse staffLogin(LoginRequest request);
 
+    /** Đăng nhập app sinh viên bằng MSSV hoặc email trường */
+    LoginResponse studentLogin(StudentLoginRequest request);
+
+    /** Đăng nhập cổng phản hồi của người liên hệ bằng số điện thoại */
+    LoginResponse contactLogin(ContactLoginRequest request);
+
+    /** Tạo tài khoản người liên hệ từ số điện thoại đã xác minh qua Firebase Phone Auth */
+    LoginResponse registerContact(ContactRegisterRequest request);
+
     LoginResponse refresh(RefreshTokenRequest request);
 
     void logout(RefreshTokenRequest request);

@@ -2,27 +2,40 @@ package com.se100.se100backend.service.impl;
 
 import com.se100.se100backend.dto.*;
 import com.se100.se100backend.entity.Counselor;
+import com.se100.se100backend.entity.EmergencyContact;
 import com.se100.se100backend.entity.Student;
+import com.se100.se100backend.entity.StudentConsent;
 import com.se100.se100backend.entity.User;
+import com.se100.se100backend.enums.ConsentAction;
+import com.se100.se100backend.enums.ConsentScope;
 import com.se100.se100backend.enums.LogResult;
 import com.se100.se100backend.enums.UserRole;
 import com.se100.se100backend.enums.UserStatus;
 import com.se100.se100backend.exception.AppException;
 import com.se100.se100backend.exception.ErrorCode;
 import com.se100.se100backend.repository.CounselorRepository;
+import com.se100.se100backend.repository.EmergencyContactRepository;
+import com.se100.se100backend.repository.StudentConsentRepository;
 import com.se100.se100backend.repository.StudentRepository;
 import com.se100.se100backend.repository.UserRepository;
 import com.se100.se100backend.security.JwtTokenProvider;
 import com.se100.se100backend.service.AuthService;
+import com.se100.se100backend.service.DeviceTokenService;
+import com.se100.se100backend.service.PhoneVerificationService;
 import com.se100.se100backend.service.RefreshTokenService;
 import com.se100.se100backend.service.SystemLogService;
+import com.se100.se100backend.util.PhoneNumberNormalizer;
 import jakarta.annotation.PostConstruct;
 import lombok.RequiredArgsConstructor;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.util.StringUtils;
 
 import java.util.EnumSet;
+import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 
 @Service
@@ -31,20 +44,29 @@ public class AuthServiceImpl implements AuthService {
 
     static final String ACTION_LOGIN = "LOGIN";
     static final String ACTION_STAFF_LOGIN = "STAFF_LOGIN";
+    static final String ACTION_STUDENT_LOGIN = "STUDENT_LOGIN";
+    static final String ACTION_CONTACT_LOGIN = "CONTACT_LOGIN";
+    static final String ACTION_CONTACT_REGISTER = "CONTACT_REGISTER";
     static final String ACTION_TOKEN_REFRESH = "TOKEN_REFRESH";
     static final String ACTION_LOGOUT = "LOGOUT";
     static final String ACTION_CHANGE_PASSWORD = "CHANGE_PASSWORD";
 
     private static final Set<UserRole> ALL_ROLES = EnumSet.allOf(UserRole.class);
     private static final Set<UserRole> STAFF_ROLES = EnumSet.of(UserRole.COUNSELOR, UserRole.ADMIN);
+    private static final Set<UserRole> STUDENT_ROLES = EnumSet.of(UserRole.STUDENT);
+    private static final Set<UserRole> CONTACT_ROLES = EnumSet.of(UserRole.CONTACT);
 
     private final UserRepository userRepository;
     private final CounselorRepository counselorRepository;
     private final StudentRepository studentRepository;
+    private final StudentConsentRepository studentConsentRepository;
+    private final EmergencyContactRepository emergencyContactRepository;
     private final PasswordEncoder passwordEncoder;
     private final JwtTokenProvider tokenProvider;
     private final RefreshTokenService refreshTokenService;
     private final SystemLogService systemLogService;
+    private final DeviceTokenService deviceTokenService;
+    private final PhoneVerificationService phoneVerificationService;
 
     /** Hash giả để so mật khẩu khi username không tồn tại, tránh lộ thông tin qua thời gian phản hồi */
     private String dummyPasswordHash;
@@ -56,12 +78,81 @@ public class AuthServiceImpl implements AuthService {
 
     @Override
     public LoginResponse login(LoginRequest request) {
-        return buildLoginResponse(authenticate(request, ALL_ROLES, ACTION_LOGIN));
+        return buildLoginResponse(authenticate(findByUsername(request.getUsername()), request.getPassword(),
+                ALL_ROLES, ErrorCode.UNAUTHORIZED, ACTION_LOGIN));
     }
 
     @Override
     public LoginResponse staffLogin(LoginRequest request) {
-        return buildLoginResponse(authenticate(request, STAFF_ROLES, ACTION_STAFF_LOGIN));
+        return buildLoginResponse(authenticate(findByUsername(request.getUsername()), request.getPassword(),
+                STAFF_ROLES, ErrorCode.STAFF_ONLY, ACTION_STAFF_LOGIN));
+    }
+
+    @Override
+    public LoginResponse studentLogin(StudentLoginRequest request) {
+        validateDevice(request);
+        String identifier = request.getIdentifier().trim();
+        Optional<Student> student = identifier.contains("@")
+                ? studentRepository.findActiveByEmail(identifier)
+                : studentRepository.findActiveByStudentCode(identifier);
+
+        User user = authenticate(student.map(Student::getUser), request.getPassword(),
+                STUDENT_ROLES, ErrorCode.STUDENT_ONLY, ACTION_STUDENT_LOGIN);
+        registerDevice(user, request);
+        return buildLoginResponse(user);
+    }
+
+    @Override
+    public LoginResponse contactLogin(ContactLoginRequest request) {
+        validateDevice(request);
+        // Số sai định dạng vẫn đi qua so mật khẩu giả và trả cùng lỗi, để không phân biệt được
+        Optional<User> candidate = PhoneNumberNormalizer.normalize(request.getPhoneNumber())
+                .flatMap(userRepository::findByUsernameAndDeletedAtIsNull);
+
+        User user = authenticate(candidate, request.getPassword(),
+                CONTACT_ROLES, ErrorCode.CONTACT_ONLY, ACTION_CONTACT_LOGIN);
+        registerDevice(user, request);
+        return buildLoginResponse(user);
+    }
+
+    @Override
+    public LoginResponse registerContact(ContactRegisterRequest request) {
+        validateDevice(request);
+        if (!request.getPassword().equals(request.getConfirmPassword())) {
+            throw new AppException(ErrorCode.PASSWORD_CONFIRM_MISMATCH);
+        }
+
+        String verifiedPhone;
+        try {
+            verifiedPhone = PhoneNumberNormalizer.normalize(phoneVerificationService.verifyPhoneNumber(request.getFirebaseIdToken()))
+                    .orElseThrow(() -> new AppException(ErrorCode.PHONE_VERIFICATION_FAILED));
+        } catch (AppException ex) {
+            systemLogService.log(null, ACTION_CONTACT_REGISTER, LogResult.DENIED);
+            throw ex;
+        }
+
+        if (userRepository.existsByUsername(verifiedPhone)) {
+            systemLogService.log(null, ACTION_CONTACT_REGISTER, LogResult.DENIED);
+            throw new AppException(ErrorCode.PHONE_ALREADY_REGISTERED);
+        }
+
+        User user;
+        try {
+            // Username = số E.164 đã xác minh; ACTIVE ngay vì quyền sở hữu số đã được Firebase xác nhận
+            user = userRepository.saveAndFlush(User.builder()
+                    .username(verifiedPhone)
+                    .passwordHash(passwordEncoder.encode(request.getPassword()))
+                    .role(UserRole.CONTACT)
+                    .status(UserStatus.ACTIVE)
+                    .build());
+        } catch (DataIntegrityViolationException ex) {
+            // Hai request đăng ký cùng số chạy đồng thời: unique constraint của Username chặn lại
+            throw new AppException(ErrorCode.PHONE_ALREADY_REGISTERED);
+        }
+
+        systemLogService.log(user, ACTION_CONTACT_REGISTER, LogResult.SUCCESS);
+        registerDevice(user, request);
+        return buildLoginResponse(user);
     }
 
     @Override
@@ -79,8 +170,12 @@ public class AuthServiceImpl implements AuthService {
 
     @Override
     public void logout(RefreshTokenRequest request) {
-        refreshTokenService.revoke(request.getRefreshToken())
-                .ifPresent(user -> systemLogService.log(user, ACTION_LOGOUT, LogResult.SUCCESS));
+        refreshTokenService.revoke(request.getRefreshToken()).ifPresent(user -> {
+            if (StringUtils.hasText(request.getFcmToken())) {
+                deviceTokenService.unregister(user.getUserId(), request.getFcmToken());
+            }
+            systemLogService.log(user, ACTION_LOGOUT, LogResult.SUCCESS);
+        });
     }
 
     @Override
@@ -130,15 +225,20 @@ public class AuthServiceImpl implements AuthService {
         systemLogService.log(user, ACTION_CHANGE_PASSWORD, LogResult.SUCCESS);
     }
 
+    private Optional<User> findByUsername(String username) {
+        return userRepository.findByUsernameAndDeletedAtIsNull(username);
+    }
+
     /**
-     * Xác thực dùng chung. Sai username và sai mật khẩu trả cùng một lỗi để không lộ tài khoản nào tồn tại.
-     * Trạng thái và vai trò chỉ được kiểm tra sau khi mật khẩu đúng.
+     * Xác thực dùng chung cho mọi cổng. Không tìm thấy tài khoản và sai mật khẩu trả cùng một lỗi
+     * để không lộ tài khoản nào tồn tại. Trạng thái và vai trò chỉ được kiểm tra sau khi mật khẩu đúng.
      */
-    private User authenticate(LoginRequest request, Set<UserRole> allowedRoles, String action) {
-        User user = userRepository.findByUsernameAndDeletedAtIsNull(request.getUsername()).orElse(null);
+    private User authenticate(Optional<User> candidate, String password, Set<UserRole> allowedRoles,
+                              ErrorCode wrongPortalError, String action) {
+        User user = candidate.filter(found -> !found.isDeleted()).orElse(null);
 
         String hashToCheck = user != null ? user.getPasswordHash() : dummyPasswordHash;
-        boolean passwordMatches = passwordEncoder.matches(request.getPassword(), hashToCheck);
+        boolean passwordMatches = passwordEncoder.matches(password, hashToCheck);
         if (user == null || !passwordMatches) {
             systemLogService.log(user, action, LogResult.DENIED);
             throw new AppException(ErrorCode.INVALID_CREDENTIALS);
@@ -154,35 +254,80 @@ public class AuthServiceImpl implements AuthService {
         }
         if (!allowedRoles.contains(user.getRole())) {
             systemLogService.log(user, action, LogResult.DENIED);
-            throw new AppException(ErrorCode.STAFF_ONLY);
+            throw new AppException(wrongPortalError);
         }
 
         systemLogService.log(user, action, LogResult.SUCCESS);
         return user;
     }
 
+    private void validateDevice(DeviceRegistration request) {
+        if (StringUtils.hasText(request.getFcmToken()) && request.getPlatform() == null) {
+            throw new AppException(ErrorCode.INVALID_REQUEST, "Thiếu platform khi gửi kèm fcmToken");
+        }
+    }
+
+    private void registerDevice(User user, DeviceRegistration request) {
+        if (StringUtils.hasText(request.getFcmToken())) {
+            deviceTokenService.register(user, request.getFcmToken(), request.getPlatform());
+        }
+    }
+
     private LoginResponse buildLoginResponse(User user) {
         return buildLoginResponse(user, refreshTokenService.create(user));
     }
 
+    /** Dùng chung cho đăng nhập và /refresh, bổ sung thông tin theo vai trò để app điều hướng */
     private LoginResponse buildLoginResponse(User user, String refreshToken) {
-        return LoginResponse.builder()
+        LoginResponse.LoginResponseBuilder builder = LoginResponse.builder()
                 .accessToken(tokenProvider.generateToken(user))
                 .tokenType("Bearer")
                 .expiresIn(tokenProvider.getJwtExpiration() / 1000)
                 .refreshToken(refreshToken)
                 .userId(user.getUserId())
                 .username(user.getUsername())
-                .fullName(resolveFullName(user))
-                .role(user.getRole())
-                .build();
+                .role(user.getRole());
+
+        switch (user.getRole()) {
+            case COUNSELOR -> counselorRepository.findById(user.getUserId())
+                    .map(Counselor::getFullName)
+                    .ifPresent(builder::fullName);
+            case STUDENT -> studentRepository.findById(user.getUserId()).ifPresent(student -> builder
+                    .fullName(student.getFullName())
+                    .emailVerified(student.getIsEmailVerified())
+                    .missingConsents(findMissingConsents(student.getStudentId())));
+            case CONTACT -> {
+                List<EmergencyContact> links = emergencyContactRepository.findActiveByUserId(user.getUserId());
+                // Bảng Users không có họ tên: lấy tên sinh viên đã khai cho người liên hệ này
+                links.stream().findFirst().map(EmergencyContact::getFullName).ifPresent(builder::fullName);
+                builder.linkedStudents(links.stream().map(AuthServiceImpl::toLinkedStudent).toList());
+            }
+            default -> {
+            }
+        }
+        return builder.build();
     }
 
-    private String resolveFullName(User user) {
-        return switch (user.getRole()) {
-            case COUNSELOR -> counselorRepository.findById(user.getUserId()).map(Counselor::getFullName).orElse(null);
-            case STUDENT -> studentRepository.findById(user.getUserId()).map(Student::getFullName).orElse(null);
-            default -> null;
-        };
+    /** FR-03: phạm vi nào có bản ghi mới nhất khác GRANTED (hoặc chưa có bản ghi) là còn thiếu */
+    private List<ConsentScope> findMissingConsents(Integer studentId) {
+        Set<ConsentScope> decided = EnumSet.noneOf(ConsentScope.class);
+        EnumSet<ConsentScope> granted = EnumSet.noneOf(ConsentScope.class);
+        for (StudentConsent consent : studentConsentRepository.findByStudentStudentIdOrderByConsentedAtDescConsentIdDesc(studentId)) {
+            if (decided.add(consent.getScopeType()) && consent.getAction() == ConsentAction.GRANTED) {
+                granted.add(consent.getScopeType());
+            }
+        }
+        return List.copyOf(EnumSet.complementOf(granted));
+    }
+
+    private static LinkedStudentResponse toLinkedStudent(EmergencyContact contact) {
+        return LinkedStudentResponse.builder()
+                .contactId(contact.getContactId())
+                .studentFullName(contact.getStudent().getFullName())
+                .relationship(contact.getRelationship())
+                .priority(contact.getPriority())
+                .isVerified(contact.getIsVerified())
+                .alertPermission(contact.getAlertPermission())
+                .build();
     }
 }

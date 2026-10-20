@@ -7,6 +7,7 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
@@ -39,6 +40,31 @@ public class AuthController {
         return ResponseEntity.ok(ApiResponse.success("Đăng nhập thành công", response));
     }
 
+    @Operation(summary = "Đăng nhập app sinh viên bằng MSSV hoặc email trường (có thể gửi kèm FCM token)")
+    @PostMapping("/student/login")
+    public ResponseEntity<ApiResponse<LoginResponse>> studentLogin(@Valid @RequestBody StudentLoginRequest request) {
+        LoginResponse response = authService.studentLogin(request);
+        return ResponseEntity.ok(ApiResponse.success("Đăng nhập thành công", response));
+    }
+
+    @Operation(summary = "Đăng nhập cổng phản hồi của người liên hệ bằng số điện thoại")
+    @PostMapping("/contact/login")
+    public ResponseEntity<ApiResponse<LoginResponse>> contactLogin(@Valid @RequestBody ContactLoginRequest request) {
+        LoginResponse response = authService.contactLogin(request);
+        return ResponseEntity.ok(ApiResponse.success("Đăng nhập thành công", response));
+    }
+
+    @Operation(summary = "Đăng ký tài khoản người liên hệ bằng số điện thoại đã xác minh qua Firebase Phone Auth")
+    @PostMapping("/contact/register")
+    public ResponseEntity<ApiResponse<LoginResponse>> registerContact(@Valid @RequestBody ContactRegisterRequest request) {
+        LoginResponse response = authService.registerContact(request);
+        return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.<LoginResponse>builder()
+                .code(HttpStatus.CREATED.value())
+                .message("Đăng ký tài khoản thành công")
+                .data(response)
+                .build());
+    }
+
     @Operation(summary = "Cấp lại access token bằng refresh token (refresh token cũ bị thu hồi)")
     @PostMapping("/refresh")
     public ResponseEntity<ApiResponse<LoginResponse>> refresh(@Valid @RequestBody RefreshTokenRequest request) {
@@ -46,7 +72,7 @@ public class AuthController {
         return ResponseEntity.ok(ApiResponse.success("Làm mới phiên đăng nhập thành công", response));
     }
 
-    @Operation(summary = "Đăng xuất: thu hồi refresh token")
+    @Operation(summary = "Đăng xuất: thu hồi refresh token (và gỡ FCM token của thiết bị nếu gửi kèm)")
     @PostMapping("/logout")
     public ResponseEntity<ApiResponse<Void>> logout(@Valid @RequestBody RefreshTokenRequest request) {
         authService.logout(request);

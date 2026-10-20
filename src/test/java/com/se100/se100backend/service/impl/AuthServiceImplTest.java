@@ -12,9 +12,13 @@ import com.se100.se100backend.enums.UserStatus;
 import com.se100.se100backend.exception.AppException;
 import com.se100.se100backend.exception.ErrorCode;
 import com.se100.se100backend.repository.CounselorRepository;
+import com.se100.se100backend.repository.EmergencyContactRepository;
+import com.se100.se100backend.repository.StudentConsentRepository;
 import com.se100.se100backend.repository.StudentRepository;
 import com.se100.se100backend.repository.UserRepository;
 import com.se100.se100backend.security.JwtTokenProvider;
+import com.se100.se100backend.service.DeviceTokenService;
+import com.se100.se100backend.service.PhoneVerificationService;
 import com.se100.se100backend.service.RefreshTokenService;
 import com.se100.se100backend.service.SystemLogService;
 import org.junit.jupiter.api.BeforeEach;
@@ -43,8 +47,12 @@ class AuthServiceImplTest {
     private UserRepository userRepository;
     private CounselorRepository counselorRepository;
     private StudentRepository studentRepository;
+    private StudentConsentRepository studentConsentRepository;
+    private EmergencyContactRepository emergencyContactRepository;
     private RefreshTokenService refreshTokenService;
     private SystemLogService systemLogService;
+    private DeviceTokenService deviceTokenService;
+    private PhoneVerificationService phoneVerificationService;
     private AuthServiceImpl authService;
 
     @BeforeEach
@@ -52,15 +60,20 @@ class AuthServiceImplTest {
         userRepository = mock(UserRepository.class);
         counselorRepository = mock(CounselorRepository.class);
         studentRepository = mock(StudentRepository.class);
+        studentConsentRepository = mock(StudentConsentRepository.class);
+        emergencyContactRepository = mock(EmergencyContactRepository.class);
         refreshTokenService = mock(RefreshTokenService.class);
         systemLogService = mock(SystemLogService.class);
+        deviceTokenService = mock(DeviceTokenService.class);
+        phoneVerificationService = mock(PhoneVerificationService.class);
 
         JwtTokenProvider tokenProvider = new JwtTokenProvider();
         ReflectionTestUtils.setField(tokenProvider, "jwtSecret", "test-secret-key-that-is-long-enough-for-hs256-signing!!");
         ReflectionTestUtils.setField(tokenProvider, "jwtExpiration", 900_000L);
 
         authService = new AuthServiceImpl(userRepository, counselorRepository, studentRepository,
-                passwordEncoder, tokenProvider, refreshTokenService, systemLogService);
+                studentConsentRepository, emergencyContactRepository, passwordEncoder, tokenProvider,
+                refreshTokenService, systemLogService, deviceTokenService, phoneVerificationService);
         authService.initDummyHash();
 
         when(refreshTokenService.create(any())).thenReturn("refresh-token");

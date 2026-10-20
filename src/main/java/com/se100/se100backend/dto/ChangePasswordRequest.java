@@ -17,11 +17,8 @@ public class ChangePasswordRequest {
     String currentPassword;
 
     @NotBlank(message = "Mật khẩu mới không được để trống")
-    @Size(min = 8, max = 72, message = "Mật khẩu mới phải từ 8 đến 72 ký tự")
-    @Pattern(
-            regexp = "^(?=.*[a-z])(?=.*[A-Z])(?=.*\\d).+$",
-            message = "Mật khẩu mới phải có ít nhất 1 chữ hoa, 1 chữ thường và 1 chữ số"
-    )
+    @Size(min = PasswordPolicy.MIN_LENGTH, max = PasswordPolicy.MAX_LENGTH, message = PasswordPolicy.LENGTH_MESSAGE)
+    @Pattern(regexp = PasswordPolicy.REGEX, message = PasswordPolicy.REGEX_MESSAGE)
     String newPassword;
 
     @NotBlank(message = "Xác nhận mật khẩu mới không được để trống")
