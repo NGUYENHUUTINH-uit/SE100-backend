@@ -29,6 +29,10 @@ public enum ErrorCode {
     CURRENT_PASSWORD_INCORRECT(2008, "Mật khẩu hiện tại không chính xác", HttpStatus.BAD_REQUEST),
     PASSWORD_SAME_AS_OLD(2009, "Mật khẩu mới phải khác mật khẩu hiện tại", HttpStatus.BAD_REQUEST),
     PASSWORD_CONFIRM_MISMATCH(2010, "Xác nhận mật khẩu mới không khớp", HttpStatus.BAD_REQUEST),
+    SELF_ACTION_FORBIDDEN(2011, "Không thể thực hiện thao tác này trên chính tài khoản của bạn", HttpStatus.BAD_REQUEST),
+    LAST_ACTIVE_ADMIN(2012, "Không thể khóa hoặc xóa quản trị viên đang hoạt động cuối cùng", HttpStatus.CONFLICT),
+    INVALID_STATUS_TRANSITION(2013, "Không thể chuyển tài khoản sang trạng thái này", HttpStatus.BAD_REQUEST),
+    INVALID_STAFF_ROLE(2014, "Chỉ được tạo tài khoản nhân sự với vai trò COUNSELOR hoặc ADMIN", HttpStatus.BAD_REQUEST),
 
     // Lỗi người liên hệ khẩn cấp (30xx)
     CONTACT_MAX_LIMIT(3001, "Mỗi sinh viên chỉ được đăng ký tối đa 2 người liên hệ khẩn cấp", HttpStatus.BAD_REQUEST),

@@ -27,14 +27,20 @@ public class SystemLogServiceImpl implements SystemLogService {
 
     @Override
     public void log(User user, String action, LogResult result) {
+        log(user, action, user != null ? "Users" : null, user != null ? user.getUserId() : null, result, null);
+    }
+
+    @Override
+    public void log(User actor, String action, String targetEntity, Integer targetEntityId, LogResult result, String note) {
         try {
             requiresNewTransaction.executeWithoutResult(status -> systemLogRepository.save(SystemLog.builder()
-                    .user(user)
+                    .user(actor)
                     .action(action)
-                    .targetEntity(user != null ? "Users" : null)
-                    .targetEntityId(user != null ? user.getUserId() : null)
+                    .targetEntity(targetEntity)
+                    .targetEntityId(targetEntityId)
                     .result(result)
                     .ipAddress(ClientIpResolver.currentIp())
+                    .note(note)
                     .build()));
         } catch (Exception ex) {
             log.warn("Không ghi được System_Logs cho action {}: {}", action, ex.getMessage());

@@ -8,6 +8,11 @@ spring:
     password: ${DB_PASSWORD}
     driver-class-name: org.postgresql.Driver
 
+  data:
+    web:
+      pageable:
+        max-page-size: 100 # Chặn client xin quá nhiều dòng một lần
+
   jpa:
     hibernate:
       ddl-auto: none

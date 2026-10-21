@@ -61,4 +61,8 @@ public class SystemLog extends CreatedEntity {
     @Size(max = 45)
     @Column(name = "\"IPAddress\"", length = 45)
     String ipAddress;
+
+    /** Chi tiết thao tác, ví dụ lý do khóa / xóa tài khoản (V3__system_logs_note.sql) */
+    @Column(name = "\"Note\"", columnDefinition = "text")
+    String note;
 }

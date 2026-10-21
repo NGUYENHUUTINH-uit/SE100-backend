@@ -1,5 +1,6 @@
 package com.se100.se100backend.dto;
 
+import com.se100.se100backend.entity.EmergencyContact;
 import lombok.*;
 import lombok.experimental.FieldDefaults;
 
@@ -19,4 +20,16 @@ public class LinkedStudentResponse {
     Integer priority;
     Boolean isVerified;
     Boolean alertPermission;
+
+    /** Cần nạp sẵn contact.student (JOIN FETCH) */
+    public static LinkedStudentResponse from(EmergencyContact contact) {
+        return LinkedStudentResponse.builder()
+                .contactId(contact.getContactId())
+                .studentFullName(contact.getStudent().getFullName())
+                .relationship(contact.getRelationship())
+                .priority(contact.getPriority())
+                .isVerified(contact.getIsVerified())
+                .alertPermission(contact.getAlertPermission())
+                .build();
+    }
 }

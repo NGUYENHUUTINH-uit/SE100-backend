@@ -17,4 +17,8 @@ public interface DeviceTokenRepository extends JpaRepository<DeviceToken, Intege
     @Modifying
     @Query("DELETE FROM DeviceToken d WHERE d.fcmToken = :fcmToken AND d.user.userId = :userId")
     int deleteByFcmTokenAndUserId(@Param("fcmToken") String fcmToken, @Param("userId") Integer userId);
+
+    @Modifying
+    @Query("DELETE FROM DeviceToken d WHERE d.user.userId = :userId")
+    int deleteAllByUserId(@Param("userId") Integer userId);
 }

@@ -10,4 +10,9 @@ public interface SystemLogService {
      * dù request ném exception. Lỗi khi ghi log không làm hỏng nghiệp vụ chính.
      */
     void log(User user, String action, LogResult result);
+
+    /**
+     * Ghi thao tác của {@code actor} lên một đối tượng cụ thể, kèm ghi chú (lý do, trạng thái cũ/mới...).
+     */
+    void log(User actor, String action, String targetEntity, Integer targetEntityId, LogResult result, String note);
 }

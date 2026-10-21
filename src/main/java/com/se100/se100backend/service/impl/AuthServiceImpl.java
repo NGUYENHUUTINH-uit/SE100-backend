@@ -300,7 +300,7 @@ public class AuthServiceImpl implements AuthService {
                 List<EmergencyContact> links = emergencyContactRepository.findActiveByUserId(user.getUserId());
                 // Bảng Users không có họ tên: lấy tên sinh viên đã khai cho người liên hệ này
                 links.stream().findFirst().map(EmergencyContact::getFullName).ifPresent(builder::fullName);
-                builder.linkedStudents(links.stream().map(AuthServiceImpl::toLinkedStudent).toList());
+                builder.linkedStudents(links.stream().map(LinkedStudentResponse::from).toList());
             }
             default -> {
             }
@@ -318,16 +318,5 @@ public class AuthServiceImpl implements AuthService {
             }
         }
         return List.copyOf(EnumSet.complementOf(granted));
-    }
-
-    private static LinkedStudentResponse toLinkedStudent(EmergencyContact contact) {
-        return LinkedStudentResponse.builder()
-                .contactId(contact.getContactId())
-                .studentFullName(contact.getStudent().getFullName())
-                .relationship(contact.getRelationship())
-                .priority(contact.getPriority())
-                .isVerified(contact.getIsVerified())
-                .alertPermission(contact.getAlertPermission())
-                .build();
     }
 }
