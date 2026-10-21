@@ -54,7 +54,9 @@ public class AuthController {
         return ResponseEntity.ok(ApiResponse.success("Đăng nhập thành công", response));
     }
 
-    @Operation(summary = "Đăng ký tài khoản người liên hệ bằng số điện thoại đã xác minh qua Firebase Phone Auth")
+    @Operation(summary = "Đăng ký tài khoản người liên hệ bằng lời mời của sinh viên",
+            description = "Chỉ đăng ký được khi số điện thoại có lời mời còn hạn và mã OTP khớp mã sinh viên vừa tạo. "
+                    + "Nếu số đã có tài khoản, đăng nhập rồi gọi /api/v1/contacts/me/invitations/accept.")
     @PostMapping("/contact/register")
     public ResponseEntity<ApiResponse<LoginResponse>> registerContact(@Valid @RequestBody ContactRegisterRequest request) {
         LoginResponse response = authService.registerContact(request);

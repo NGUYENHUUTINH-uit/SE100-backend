@@ -10,7 +10,9 @@ import java.util.List;
 
 /**
  * Người liên hệ khẩn cấp: bắt buộc có tài khoản Role = CONTACT (quyết định số 2).
- * Migration: UNIQUE (StudentID, Priority) WHERE "DeletedAt" IS NULL (BR-01/FR-05).
+ * Mỗi dòng bắt đầu là một LỜI MỜI do sinh viên tạo (UserID = NULL); khi người liên hệ
+ * nhập đúng mã OTP trong lời mời thì UserID được gán và IsVerified = true.
+ * Migration V4: UNIQUE (StudentID, Priority) và (StudentID, PhoneNumber) WHERE "DeletedAt" IS NULL (BR-01/FR-05).
  */
 @Getter
 @Setter
@@ -39,10 +41,9 @@ public class EmergencyContact extends BaseEntity {
     @JoinColumn(name = "\"StudentID\"", nullable = false)
     Student student;
 
-    /** Tài khoản Role = CONTACT; dùng để nhận FCM và vào cổng phản hồi */
-    @NotNull
-    @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = "\"UserID\"", nullable = false)
+    /** Tài khoản Role = CONTACT; NULL khi lời mời chưa được chấp nhận */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "\"UserID\"")
     User user;
 
     @NotNull
@@ -83,4 +84,8 @@ public class EmergencyContact extends BaseEntity {
     @OneToMany(mappedBy = "contact")
     @OrderBy("createdAt DESC")
     List<ConsentHistory> consentHistories = new ArrayList<>();
+
+    public boolean isAccepted() {
+        return user != null;
+    }
 }

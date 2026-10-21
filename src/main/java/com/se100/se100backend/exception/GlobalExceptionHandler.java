@@ -6,6 +6,7 @@ import com.se100.se100backend.service.SystemLogService;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.security.access.AccessDeniedException;
@@ -89,6 +90,18 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(value = HttpMessageNotReadableException.class)
     public ResponseEntity<ApiResponse<Object>> handlingNotReadable(HttpMessageNotReadableException exception) {
         return badRequest("Dữ liệu gửi lên không đúng định dạng JSON hoặc chứa giá trị không hợp lệ");
+    }
+
+    // Vi phạm ràng buộc DB (unique, khóa ngoại) do hai thao tác chạy đồng thời
+    @ExceptionHandler(value = DataIntegrityViolationException.class)
+    public ResponseEntity<ApiResponse<Object>> handlingDataIntegrity(DataIntegrityViolationException exception) {
+        log.warn("Vi phạm ràng buộc dữ liệu: {}", exception.getMostSpecificCause().getMessage());
+        ErrorCode errorCode = ErrorCode.DATA_CONFLICT;
+        ApiResponse<Object> apiResponse = ApiResponse.builder()
+                .code(errorCode.getCode())
+                .message(errorCode.getMessage())
+                .build();
+        return ResponseEntity.status(errorCode.getHttpStatus()).body(apiResponse);
     }
 
     private ResponseEntity<ApiResponse<Object>> badRequest(String message) {

@@ -16,7 +16,7 @@ public enum ErrorCode {
     REFRESH_TOKEN_INVALID(1007, "Phiên đăng nhập không hợp lệ hoặc đã hết hạn, vui lòng đăng nhập lại", HttpStatus.UNAUTHORIZED),
     STUDENT_ONLY(1008, "Cổng này chỉ dành cho Sinh viên", HttpStatus.FORBIDDEN),
     CONTACT_ONLY(1009, "Cổng này chỉ dành cho Người liên hệ khẩn cấp", HttpStatus.FORBIDDEN),
-    PHONE_VERIFICATION_UNAVAILABLE(1010, "Dịch vụ xác minh số điện thoại chưa được cấu hình", HttpStatus.SERVICE_UNAVAILABLE),
+    DATA_CONFLICT(1011, "Dữ liệu vừa bị thay đổi bởi thao tác khác, vui lòng thử lại", HttpStatus.CONFLICT),
 
     // Lỗi người dùng & sinh viên (20xx)
     USER_NOT_EXISTED(2001, "Người dùng không tồn tại", HttpStatus.NOT_FOUND),
@@ -39,8 +39,12 @@ public enum ErrorCode {
     CONTACT_NOT_FOUND(3002, "Không tìm thấy người liên hệ khẩn cấp", HttpStatus.NOT_FOUND),
     CONTACT_NOT_VERIFIED(3003, "Người liên hệ chưa được xác minh số điện thoại hoặc chưa cấp quyền nhận cảnh báo", HttpStatus.BAD_REQUEST),
     OTP_INVALID_OR_EXPIRED(3004, "Mã OTP không chính xác hoặc đã hết hạn", HttpStatus.BAD_REQUEST),
-    PHONE_VERIFICATION_FAILED(3005, "Xác minh số điện thoại không hợp lệ hoặc đã hết hạn, vui lòng nhập lại mã OTP", HttpStatus.UNAUTHORIZED),
-    PHONE_ALREADY_REGISTERED(3006, "Số điện thoại này đã được đăng ký tài khoản", HttpStatus.CONFLICT),
+    PHONE_ALREADY_REGISTERED(3006, "Số điện thoại này đã có tài khoản, vui lòng đăng nhập rồi chấp nhận lời mời", HttpStatus.CONFLICT),
+    CONTACT_PRIORITY_TAKEN(3007, "Thứ tự ưu tiên này đã có người liên hệ hoặc lời mời đang chờ", HttpStatus.CONFLICT),
+    CONTACT_ALREADY_INVITED(3008, "Số điện thoại này đã là người liên hệ hoặc đang có lời mời chờ chấp nhận", HttpStatus.CONFLICT),
+    INVITATION_NOT_PENDING(3009, "Lời mời đã được chấp nhận, đã hết hạn hoặc đã bị thu hồi", HttpStatus.BAD_REQUEST),
+    CONTACT_SELF_INVITE(3010, "Không thể mời chính số điện thoại của bạn làm người liên hệ", HttpStatus.BAD_REQUEST),
+    PHONE_INVALID(3011, "Số điện thoại không hợp lệ", HttpStatus.BAD_REQUEST),
 
     // Lỗi Lịch hẹn & Tham vấn (40xx)
     SLOT_ALREADY_BOOKED(4001, "Suất trống này đã có lịch hẹn được đặt", HttpStatus.CONFLICT),

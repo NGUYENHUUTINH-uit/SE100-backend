@@ -20,8 +20,8 @@ import com.se100.se100backend.repository.StudentRepository;
 import com.se100.se100backend.repository.UserRepository;
 import com.se100.se100backend.security.JwtTokenProvider;
 import com.se100.se100backend.service.AuthService;
+import com.se100.se100backend.service.ContactInvitationService;
 import com.se100.se100backend.service.DeviceTokenService;
-import com.se100.se100backend.service.PhoneVerificationService;
 import com.se100.se100backend.service.RefreshTokenService;
 import com.se100.se100backend.service.SystemLogService;
 import com.se100.se100backend.util.PhoneNumberNormalizer;
@@ -66,7 +66,7 @@ public class AuthServiceImpl implements AuthService {
     private final RefreshTokenService refreshTokenService;
     private final SystemLogService systemLogService;
     private final DeviceTokenService deviceTokenService;
-    private final PhoneVerificationService phoneVerificationService;
+    private final ContactInvitationService contactInvitationService;
 
     /** Hash giả để so mật khẩu khi username không tồn tại, tránh lộ thông tin qua thời gian phản hồi */
     private String dummyPasswordHash;
@@ -121,35 +121,22 @@ public class AuthServiceImpl implements AuthService {
         if (!request.getPassword().equals(request.getConfirmPassword())) {
             throw new AppException(ErrorCode.PASSWORD_CONFIRM_MISMATCH);
         }
+        String phone = PhoneNumberNormalizer.normalize(request.getPhoneNumber())
+                .orElseThrow(() -> new AppException(ErrorCode.PHONE_INVALID));
 
-        String verifiedPhone;
+        User user;
         try {
-            verifiedPhone = PhoneNumberNormalizer.normalize(phoneVerificationService.verifyPhoneNumber(request.getFirebaseIdToken()))
-                    .orElseThrow(() -> new AppException(ErrorCode.PHONE_VERIFICATION_FAILED));
+            user = contactInvitationService.registerContact(phone, request.getInvitationCode(), request.getPassword());
+        } catch (DataIntegrityViolationException ex) {
+            // Hai request đăng ký cùng số chạy đồng thời: unique constraint của Username chặn lại
+            systemLogService.log(null, ACTION_CONTACT_REGISTER, LogResult.DENIED);
+            throw new AppException(ErrorCode.PHONE_ALREADY_REGISTERED);
         } catch (AppException ex) {
             systemLogService.log(null, ACTION_CONTACT_REGISTER, LogResult.DENIED);
             throw ex;
         }
 
-        if (userRepository.existsByUsername(verifiedPhone)) {
-            systemLogService.log(null, ACTION_CONTACT_REGISTER, LogResult.DENIED);
-            throw new AppException(ErrorCode.PHONE_ALREADY_REGISTERED);
-        }
-
-        User user;
-        try {
-            // Username = số E.164 đã xác minh; ACTIVE ngay vì quyền sở hữu số đã được Firebase xác nhận
-            user = userRepository.saveAndFlush(User.builder()
-                    .username(verifiedPhone)
-                    .passwordHash(passwordEncoder.encode(request.getPassword()))
-                    .role(UserRole.CONTACT)
-                    .status(UserStatus.ACTIVE)
-                    .build());
-        } catch (DataIntegrityViolationException ex) {
-            // Hai request đăng ký cùng số chạy đồng thời: unique constraint của Username chặn lại
-            throw new AppException(ErrorCode.PHONE_ALREADY_REGISTERED);
-        }
-
+        // Ghi log sau khi tài khoản đã commit (xem ContactInvitationServiceImpl#link)
         systemLogService.log(user, ACTION_CONTACT_REGISTER, LogResult.SUCCESS);
         registerDevice(user, request);
         return buildLoginResponse(user);

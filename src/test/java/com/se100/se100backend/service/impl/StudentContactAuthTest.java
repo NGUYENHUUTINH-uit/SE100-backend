@@ -10,13 +10,12 @@ import com.se100.se100backend.exception.AppException;
 import com.se100.se100backend.exception.ErrorCode;
 import com.se100.se100backend.repository.*;
 import com.se100.se100backend.security.JwtTokenProvider;
+import com.se100.se100backend.service.ContactInvitationService;
 import com.se100.se100backend.service.DeviceTokenService;
-import com.se100.se100backend.service.PhoneVerificationService;
 import com.se100.se100backend.service.RefreshTokenService;
 import com.se100.se100backend.service.SystemLogService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.mockito.ArgumentCaptor;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -49,7 +48,7 @@ class StudentContactAuthTest {
     private RefreshTokenService refreshTokenService;
     private SystemLogService systemLogService;
     private DeviceTokenService deviceTokenService;
-    private PhoneVerificationService phoneVerificationService;
+    private ContactInvitationService contactInvitationService;
     private AuthServiceImpl authService;
 
     @BeforeEach
@@ -61,7 +60,7 @@ class StudentContactAuthTest {
         refreshTokenService = mock(RefreshTokenService.class);
         systemLogService = mock(SystemLogService.class);
         deviceTokenService = mock(DeviceTokenService.class);
-        phoneVerificationService = mock(PhoneVerificationService.class);
+        contactInvitationService = mock(ContactInvitationService.class);
 
         JwtTokenProvider tokenProvider = new JwtTokenProvider();
         ReflectionTestUtils.setField(tokenProvider, "jwtSecret", "test-secret-key-that-is-long-enough-for-hs256-signing!!");
@@ -69,7 +68,7 @@ class StudentContactAuthTest {
 
         authService = new AuthServiceImpl(userRepository, mock(CounselorRepository.class), studentRepository,
                 studentConsentRepository, emergencyContactRepository, passwordEncoder, tokenProvider,
-                refreshTokenService, systemLogService, deviceTokenService, phoneVerificationService);
+                refreshTokenService, systemLogService, deviceTokenService, contactInvitationService);
         authService.initDummyHash();
 
         when(refreshTokenService.create(any())).thenReturn("refresh-token");
@@ -202,63 +201,50 @@ class StudentContactAuthTest {
         assertError(() -> authService.contactLogin(contactRequest(PHONE, PASSWORD)), ErrorCode.CONTACT_ONLY);
     }
 
-    // ---------------------------------------------------------------- Đăng ký người liên hệ
+    // ---------------------------------------------------------------- Đăng ký người liên hệ (qua lời mời)
 
-    private ContactRegisterRequest registerRequest(String password, String confirm) {
-        return ContactRegisterRequest.builder().firebaseIdToken("firebase-id-token")
+    private ContactRegisterRequest registerRequest(String phone, String password, String confirm) {
+        return ContactRegisterRequest.builder().phoneNumber(phone).invitationCode("123456")
                 .password(password).confirmPassword(confirm).build();
     }
 
     @Test
-    void registerContact_createsActiveContactWithVerifiedPhoneAsUsername() {
-        when(phoneVerificationService.verifyPhoneNumber("firebase-id-token")).thenReturn(PHONE);
-        when(userRepository.saveAndFlush(any())).thenAnswer(invocation -> {
-            User user = invocation.getArgument(0);
-            user.setUserId(30);
-            return user;
-        });
+    void registerContact_normalizesPhoneAndDelegatesToInvitation() {
+        User created = User.builder().userId(30).username(PHONE).role(UserRole.CONTACT).status(UserStatus.ACTIVE).build();
+        when(contactInvitationService.registerContact(PHONE, "123456", PASSWORD)).thenReturn(created);
 
-        LoginResponse response = authService.registerContact(registerRequest(PASSWORD, PASSWORD));
+        LoginResponse response = authService.registerContact(registerRequest("0912 345 678", PASSWORD, PASSWORD));
 
-        ArgumentCaptor<User> saved = ArgumentCaptor.forClass(User.class);
-        verify(userRepository).saveAndFlush(saved.capture());
-        assertThat(saved.getValue().getUsername()).isEqualTo(PHONE);
-        assertThat(saved.getValue().getRole()).isEqualTo(UserRole.CONTACT);
-        assertThat(saved.getValue().getStatus()).isEqualTo(UserStatus.ACTIVE);
-        assertThat(passwordEncoder.matches(PASSWORD, saved.getValue().getPasswordHash())).isTrue();
+        assertThat(response.getUserId()).isEqualTo(30);
         assertThat(response.getAccessToken()).isNotBlank();
-        assertThat(response.getLinkedStudents()).isEmpty();
-        verify(systemLogService).log(saved.getValue(), AuthServiceImpl.ACTION_CONTACT_REGISTER, LogResult.SUCCESS);
+        verify(systemLogService).log(created, AuthServiceImpl.ACTION_CONTACT_REGISTER, LogResult.SUCCESS);
     }
 
     @Test
-    void registerContact_rejectsMismatchBeforeCallingFirebase() {
-        assertError(() -> authService.registerContact(registerRequest(PASSWORD, "Secret124")),
+    void registerContact_validatesBeforeTouchingInvitation() {
+        assertError(() -> authService.registerContact(registerRequest(PHONE, PASSWORD, "Secret124")),
                 ErrorCode.PASSWORD_CONFIRM_MISMATCH);
-        verifyNoInteractions(phoneVerificationService);
+        assertError(() -> authService.registerContact(registerRequest("abc", PASSWORD, PASSWORD)),
+                ErrorCode.PHONE_INVALID);
+        verifyNoInteractions(contactInvitationService);
     }
 
     @Test
-    void registerContact_propagatesFirebaseFailure() {
-        when(phoneVerificationService.verifyPhoneNumber(anyString()))
-                .thenThrow(new AppException(ErrorCode.PHONE_VERIFICATION_FAILED));
+    void registerContact_logsDeniedWhenCodeWrong() {
+        when(contactInvitationService.registerContact(anyString(), anyString(), anyString()))
+                .thenThrow(new AppException(ErrorCode.OTP_INVALID_OR_EXPIRED));
 
-        assertError(() -> authService.registerContact(registerRequest(PASSWORD, PASSWORD)),
-                ErrorCode.PHONE_VERIFICATION_FAILED);
+        assertError(() -> authService.registerContact(registerRequest(PHONE, PASSWORD, PASSWORD)),
+                ErrorCode.OTP_INVALID_OR_EXPIRED);
         verify(systemLogService).log(null, AuthServiceImpl.ACTION_CONTACT_REGISTER, LogResult.DENIED);
-        verify(userRepository, never()).saveAndFlush(any());
     }
 
     @Test
-    void registerContact_rejectsAlreadyRegisteredPhoneIncludingRace() {
-        when(phoneVerificationService.verifyPhoneNumber(anyString())).thenReturn(PHONE);
-        when(userRepository.existsByUsername(PHONE)).thenReturn(true);
-        assertError(() -> authService.registerContact(registerRequest(PASSWORD, PASSWORD)),
-                ErrorCode.PHONE_ALREADY_REGISTERED);
+    void registerContact_mapsConcurrentDuplicateToAlreadyRegistered() {
+        when(contactInvitationService.registerContact(anyString(), anyString(), anyString()))
+                .thenThrow(new DataIntegrityViolationException("duplicate"));
 
-        when(userRepository.existsByUsername(PHONE)).thenReturn(false);
-        when(userRepository.saveAndFlush(any())).thenThrow(new DataIntegrityViolationException("duplicate"));
-        assertError(() -> authService.registerContact(registerRequest(PASSWORD, PASSWORD)),
+        assertError(() -> authService.registerContact(registerRequest(PHONE, PASSWORD, PASSWORD)),
                 ErrorCode.PHONE_ALREADY_REGISTERED);
     }
 

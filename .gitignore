@@ -41,7 +41,3 @@ build/
 ### Internal Documents ###
 docs/
 .DS_Store
-
-### Firebase service account ###
-*firebase*service-account*.json
-firebase-adminsdk*.json

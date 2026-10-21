@@ -16,7 +16,7 @@ public interface AuthService {
     /** Đăng nhập cổng phản hồi của người liên hệ bằng số điện thoại */
     LoginResponse contactLogin(ContactLoginRequest request);
 
-    /** Tạo tài khoản người liên hệ từ số điện thoại đã xác minh qua Firebase Phone Auth */
+    /** Tạo tài khoản người liên hệ bằng số điện thoại được sinh viên mời + mã OTP trong lời mời */
     LoginResponse registerContact(ContactRegisterRequest request);
 
     LoginResponse refresh(RefreshTokenRequest request);

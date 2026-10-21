@@ -31,11 +31,13 @@ app:
     expiration: ${JWT_EXPIRATION:86400000} # 24 giờ tính bằng milliseconds
     refresh-expiration: ${JWT_REFRESH_EXPIRATION:604800000} # 7 ngày tính bằng milliseconds
 
-  firebase:
-    # Đường dẫn file JSON service account. Để trống thì API đăng ký người liên hệ trả 503
-    credentials-path: ${FIREBASE_CREDENTIALS_PATH:}
-    # ID token phải được cấp từ lần nhập OTP trong khoảng này (giây)
-    max-auth-age-seconds: ${FIREBASE_MAX_AUTH_AGE_SECONDS:600}
+  contact-invitation:
+    # Lời mời người liên hệ còn hiệu lực trong bao lâu
+    ttl-hours: ${CONTACT_INVITATION_TTL_HOURS:72}
+    # Mỗi mã OTP trong lời mời hết hạn sau bao lâu (sinh viên bấm "Tạo mã" để lấy mã mới)
+    code-ttl-minutes: ${CONTACT_INVITATION_CODE_TTL_MINUTES:15}
+    # Nhập sai quá số lần này thì mã bị hủy
+    max-attempts: ${CONTACT_INVITATION_MAX_ATTEMPTS:5}
 
 # Cấu hình Swagger OpenAPI
 springdoc:

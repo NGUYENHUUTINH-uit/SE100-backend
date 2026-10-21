@@ -4,7 +4,7 @@ import java.util.Optional;
 import java.util.regex.Pattern;
 
 /**
- * Chuẩn hoá số điện thoại về dạng E.164 (+84...) - cùng định dạng Firebase Phone Auth trả về,
+ * Chuẩn hoá số điện thoại về dạng E.164 (+84...),
  * để "0912 345 678", "84912345678" và "+84912345678" là cùng một tài khoản.
  */
 public final class PhoneNumberNormalizer {

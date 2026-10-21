@@ -17,8 +17,8 @@ import com.se100.se100backend.repository.StudentConsentRepository;
 import com.se100.se100backend.repository.StudentRepository;
 import com.se100.se100backend.repository.UserRepository;
 import com.se100.se100backend.security.JwtTokenProvider;
+import com.se100.se100backend.service.ContactInvitationService;
 import com.se100.se100backend.service.DeviceTokenService;
-import com.se100.se100backend.service.PhoneVerificationService;
 import com.se100.se100backend.service.RefreshTokenService;
 import com.se100.se100backend.service.SystemLogService;
 import org.junit.jupiter.api.BeforeEach;
@@ -52,7 +52,7 @@ class AuthServiceImplTest {
     private RefreshTokenService refreshTokenService;
     private SystemLogService systemLogService;
     private DeviceTokenService deviceTokenService;
-    private PhoneVerificationService phoneVerificationService;
+    private ContactInvitationService contactInvitationService;
     private AuthServiceImpl authService;
 
     @BeforeEach
@@ -65,7 +65,7 @@ class AuthServiceImplTest {
         refreshTokenService = mock(RefreshTokenService.class);
         systemLogService = mock(SystemLogService.class);
         deviceTokenService = mock(DeviceTokenService.class);
-        phoneVerificationService = mock(PhoneVerificationService.class);
+        contactInvitationService = mock(ContactInvitationService.class);
 
         JwtTokenProvider tokenProvider = new JwtTokenProvider();
         ReflectionTestUtils.setField(tokenProvider, "jwtSecret", "test-secret-key-that-is-long-enough-for-hs256-signing!!");
@@ -73,7 +73,7 @@ class AuthServiceImplTest {
 
         authService = new AuthServiceImpl(userRepository, counselorRepository, studentRepository,
                 studentConsentRepository, emergencyContactRepository, passwordEncoder, tokenProvider,
-                refreshTokenService, systemLogService, deviceTokenService, phoneVerificationService);
+                refreshTokenService, systemLogService, deviceTokenService, contactInvitationService);
         authService.initDummyHash();
 
         when(refreshTokenService.create(any())).thenReturn("refresh-token");
