@@ -18,6 +18,7 @@ public enum ErrorCode {
     STUDENT_ROSTER_NOT_FOUND(2003, "Mã sinh viên hoặc email trường không nằm trong danh sách trường cung cấp", HttpStatus.BAD_REQUEST),
     STUDENT_NOT_VERIFIED(2004, "Sinh viên chưa xác minh email hoặc chưa đồng ý đủ 4 phạm vi thu thập dữ liệu", HttpStatus.BAD_REQUEST),
     ROLE_IMMUTABLE(2005, "Không được phép thay đổi vai trò tài khoản", HttpStatus.BAD_REQUEST),
+    STUDENT_ALREADY_REGISTERED(2006, "Mã sinh viên hoặc email này đã đăng ký tài khoản", HttpStatus.CONFLICT),
 
     // Lỗi người liên hệ khẩn cấp (30xx)
     CONTACT_MAX_LIMIT(3001, "Mỗi sinh viên chỉ được đăng ký tối đa 2 người liên hệ khẩn cấp", HttpStatus.BAD_REQUEST),
