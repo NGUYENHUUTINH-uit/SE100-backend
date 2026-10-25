@@ -16,4 +16,12 @@ public interface StudentRepository extends JpaRepository<Student, Integer> {
 
     @Query("SELECT s FROM Student s JOIN FETCH s.user WHERE LOWER(s.email) = LOWER(:email) AND s.deletedAt IS NULL")
     Optional<Student> findActiveByEmail(@Param("email") String email);
+
+    Optional<Student> findByStudentCode(String studentCode);
+
+    Optional<Student> findByEmail(String email);
+
+    boolean existsByStudentCode(String studentCode);
+
+    boolean existsByEmail(String email);
 }

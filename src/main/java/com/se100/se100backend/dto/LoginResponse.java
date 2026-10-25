@@ -10,8 +10,6 @@ import java.util.List;
 
 @Data
 @Builder
-@NoArgsConstructor
-@AllArgsConstructor
 @FieldDefaults(level = AccessLevel.PRIVATE)
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public class LoginResponse {
@@ -24,6 +22,7 @@ public class LoginResponse {
     Integer userId;
     String username;
     String fullName;
+    String studentCode;
     UserRole role;
 
     // ---------- Chỉ có với STUDENT ----------
@@ -35,4 +34,35 @@ public class LoginResponse {
     // ---------- Chỉ có với CONTACT ----------
 
     List<LinkedStudentResponse> linkedStudents;
+
+    public LoginResponse() {
+    }
+
+    public LoginResponse(String accessToken, String tokenType, Long expiresIn, String refreshToken,
+                         Integer userId, String username, String fullName, String studentCode,
+                         UserRole role, Boolean emailVerified, List<ConsentScope> missingConsents,
+                         List<LinkedStudentResponse> linkedStudents) {
+        this.accessToken = accessToken;
+        this.tokenType = tokenType;
+        this.expiresIn = expiresIn;
+        this.refreshToken = refreshToken;
+        this.userId = userId;
+        this.username = username;
+        this.fullName = fullName;
+        this.studentCode = studentCode;
+        this.role = role;
+        this.emailVerified = emailVerified;
+        this.missingConsents = missingConsents;
+        this.linkedStudents = linkedStudents;
+    }
+
+    public LoginResponse(String accessToken, String tokenType, Integer userId, String username, UserRole role, String fullName, String studentCode) {
+        this.accessToken = accessToken;
+        this.tokenType = tokenType;
+        this.userId = userId;
+        this.username = username;
+        this.role = role;
+        this.fullName = fullName;
+        this.studentCode = studentCode;
+    }
 }

@@ -33,6 +33,7 @@ public enum ErrorCode {
     LAST_ACTIVE_ADMIN(2012, "Không thể khóa hoặc xóa quản trị viên đang hoạt động cuối cùng", HttpStatus.CONFLICT),
     INVALID_STATUS_TRANSITION(2013, "Không thể chuyển tài khoản sang trạng thái này", HttpStatus.BAD_REQUEST),
     INVALID_STAFF_ROLE(2014, "Chỉ được tạo tài khoản nhân sự với vai trò COUNSELOR hoặc ADMIN", HttpStatus.BAD_REQUEST),
+    STUDENT_ALREADY_REGISTERED(2015, "Mã sinh viên hoặc email này đã đăng ký tài khoản", HttpStatus.CONFLICT),
 
     // Lỗi người liên hệ khẩn cấp (30xx)
     CONTACT_MAX_LIMIT(3001, "Mỗi sinh viên chỉ được đăng ký tối đa 2 người liên hệ khẩn cấp", HttpStatus.BAD_REQUEST),

@@ -5,6 +5,7 @@ import com.se100.se100backend.entity.Counselor;
 import com.se100.se100backend.entity.EmergencyContact;
 import com.se100.se100backend.entity.Student;
 import com.se100.se100backend.entity.StudentConsent;
+import com.se100.se100backend.entity.StudentRoster;
 import com.se100.se100backend.entity.User;
 import com.se100.se100backend.enums.ConsentAction;
 import com.se100.se100backend.enums.ConsentScope;
@@ -17,6 +18,7 @@ import com.se100.se100backend.repository.CounselorRepository;
 import com.se100.se100backend.repository.EmergencyContactRepository;
 import com.se100.se100backend.repository.StudentConsentRepository;
 import com.se100.se100backend.repository.StudentRepository;
+import com.se100.se100backend.repository.StudentRosterRepository;
 import com.se100.se100backend.repository.UserRepository;
 import com.se100.se100backend.security.JwtTokenProvider;
 import com.se100.se100backend.service.AuthService;
@@ -26,7 +28,6 @@ import com.se100.se100backend.service.RefreshTokenService;
 import com.se100.se100backend.service.SystemLogService;
 import com.se100.se100backend.util.PhoneNumberNormalizer;
 import jakarta.annotation.PostConstruct;
-import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -39,7 +40,6 @@ import java.util.Optional;
 import java.util.Set;
 
 @Service
-@RequiredArgsConstructor
 public class AuthServiceImpl implements AuthService {
 
     static final String ACTION_LOGIN = "LOGIN";
@@ -59,6 +59,7 @@ public class AuthServiceImpl implements AuthService {
     private final UserRepository userRepository;
     private final CounselorRepository counselorRepository;
     private final StudentRepository studentRepository;
+    private final StudentRosterRepository studentRosterRepository;
     private final StudentConsentRepository studentConsentRepository;
     private final EmergencyContactRepository emergencyContactRepository;
     private final PasswordEncoder passwordEncoder;
@@ -71,9 +72,98 @@ public class AuthServiceImpl implements AuthService {
     /** Hash giả để so mật khẩu khi username không tồn tại, tránh lộ thông tin qua thời gian phản hồi */
     private String dummyPasswordHash;
 
+    public AuthServiceImpl(UserRepository userRepository,
+                           CounselorRepository counselorRepository,
+                           StudentRepository studentRepository,
+                           StudentRosterRepository studentRosterRepository,
+                           StudentConsentRepository studentConsentRepository,
+                           EmergencyContactRepository emergencyContactRepository,
+                           PasswordEncoder passwordEncoder,
+                           JwtTokenProvider tokenProvider,
+                           RefreshTokenService refreshTokenService,
+                           SystemLogService systemLogService,
+                           DeviceTokenService deviceTokenService,
+                           ContactInvitationService contactInvitationService) {
+        this.userRepository = userRepository;
+        this.counselorRepository = counselorRepository;
+        this.studentRepository = studentRepository;
+        this.studentRosterRepository = studentRosterRepository;
+        this.studentConsentRepository = studentConsentRepository;
+        this.emergencyContactRepository = emergencyContactRepository;
+        this.passwordEncoder = passwordEncoder;
+        this.tokenProvider = tokenProvider;
+        this.refreshTokenService = refreshTokenService;
+        this.systemLogService = systemLogService;
+        this.deviceTokenService = deviceTokenService;
+        this.contactInvitationService = contactInvitationService;
+    }
+
+    public AuthServiceImpl(UserRepository userRepository,
+                           CounselorRepository counselorRepository,
+                           StudentRepository studentRepository,
+                           StudentConsentRepository studentConsentRepository,
+                           EmergencyContactRepository emergencyContactRepository,
+                           PasswordEncoder passwordEncoder,
+                           JwtTokenProvider tokenProvider,
+                           RefreshTokenService refreshTokenService,
+                           SystemLogService systemLogService,
+                           DeviceTokenService deviceTokenService,
+                           ContactInvitationService contactInvitationService) {
+        this(userRepository, counselorRepository, studentRepository, null, studentConsentRepository,
+                emergencyContactRepository, passwordEncoder, tokenProvider, refreshTokenService,
+                systemLogService, deviceTokenService, contactInvitationService);
+    }
+
     @PostConstruct
     void initDummyHash() {
         dummyPasswordHash = passwordEncoder.encode("dummy-password-for-timing-equalization");
+    }
+
+    @Override
+    @Transactional
+    public void register(RegisterRequest request) {
+        // 1. Kiểm tra username đã tồn tại trong hệ thống chưa
+        if (userRepository.existsByUsername(request.getUsername())) {
+            throw new AppException(ErrorCode.USER_EXISTED);
+        }
+
+        String studentCode = request.getStudentCode().trim();
+        String email = request.getEmail().trim().toLowerCase();
+
+        // 2. Đối soát thông tin với danh sách trường cung cấp (Student_Roster)
+        StudentRoster roster = studentRosterRepository.findByStudentCodeAndSchoolEmail(studentCode, email)
+                .orElseThrow(() -> new AppException(ErrorCode.STUDENT_ROSTER_NOT_FOUND));
+
+        // 3. Kiểm tra MSSV hoặc Email này đã đăng ký tài khoản trước đó chưa
+        if (studentRepository.existsByStudentCode(studentCode) || studentRepository.existsByEmail(email)) {
+            throw new AppException(ErrorCode.STUDENT_ALREADY_REGISTERED);
+        }
+
+        // 4. Tạo bản ghi User (băm mật khẩu với BCrypt)
+        User user = User.builder()
+                .username(request.getUsername())
+                .passwordHash(passwordEncoder.encode(request.getPassword()))
+                .role(UserRole.STUDENT)
+                .status(UserStatus.ACTIVE)
+                .build();
+        User savedUser = userRepository.save(user);
+
+        // 5. Tạo bản ghi Student liên kết với User
+        String resolvedFullName = (request.getFullName() != null && !request.getFullName().isBlank())
+                ? request.getFullName().trim()
+                : (roster.getFullName() != null ? roster.getFullName() : studentCode);
+
+        Student student = Student.builder()
+                .studentId(savedUser.getUserId())
+                .user(savedUser)
+                .studentCode(studentCode)
+                .fullName(resolvedFullName)
+                .email(email)
+                .phoneNumber(request.getPhoneNumber() != null ? request.getPhoneNumber().trim() : null)
+                .isEmailVerified(true)
+                .isPhoneVerified(false)
+                .build();
+        studentRepository.save(student);
     }
 
     @Override
@@ -281,6 +371,7 @@ public class AuthServiceImpl implements AuthService {
                     .ifPresent(builder::fullName);
             case STUDENT -> studentRepository.findById(user.getUserId()).ifPresent(student -> builder
                     .fullName(student.getFullName())
+                    .studentCode(student.getStudentCode())
                     .emailVerified(student.getIsEmailVerified())
                     .missingConsents(findMissingConsents(student.getStudentId())));
             case CONTACT -> {

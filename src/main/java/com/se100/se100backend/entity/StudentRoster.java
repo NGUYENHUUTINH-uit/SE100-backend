@@ -16,8 +16,6 @@ import java.time.LocalDateTime;
 @Getter
 @Setter
 @Builder
-@NoArgsConstructor
-@AllArgsConstructor
 @FieldDefaults(level = AccessLevel.PRIVATE)
 @Entity
 @Table(name = "\"Student_Roster\"")
@@ -29,8 +27,8 @@ public class StudentRoster {
     Integer rosterId;
 
     @NotBlank
-    @Size(max = 20)
-    @Column(name = "\"StudentCode\"", unique = true, nullable = false, length = 20)
+    @Size(max = 50)
+    @Column(name = "\"StudentCode\"", unique = true, nullable = false, length = 50)
     String studentCode;
 
     @NotBlank
@@ -46,4 +44,15 @@ public class StudentRoster {
     @CreationTimestamp
     @Column(name = "\"ImportedAt\"", updatable = false)
     LocalDateTime importedAt;
+
+    public StudentRoster() {
+    }
+
+    public StudentRoster(Integer rosterId, String studentCode, String schoolEmail, String fullName, LocalDateTime importedAt) {
+        this.rosterId = rosterId;
+        this.studentCode = studentCode;
+        this.schoolEmail = schoolEmail;
+        this.fullName = fullName;
+        this.importedAt = importedAt;
+    }
 }

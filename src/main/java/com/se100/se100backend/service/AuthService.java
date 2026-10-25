@@ -7,6 +7,8 @@ public interface AuthService {
 
     LoginResponse login(LoginRequest request);
 
+    void register(RegisterRequest request);
+
     /** Đăng nhập cổng nhân sự: chỉ COUNSELOR và ADMIN */
     LoginResponse staffLogin(LoginRequest request);
 

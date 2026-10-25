@@ -15,8 +15,6 @@ import java.util.List;
 @Getter
 @Setter
 @Builder
-@NoArgsConstructor
-@AllArgsConstructor
 @FieldDefaults(level = AccessLevel.PRIVATE)
 @Entity
 @Table(name = "\"Students\"")
@@ -32,8 +30,8 @@ public class Student extends BaseEntity {
     User user;
 
     @NotBlank
-    @Size(max = 20)
-    @Column(name = "\"StudentCode\"", unique = true, nullable = false, length = 20)
+    @Size(max = 50)
+    @Column(name = "\"StudentCode\"", unique = true, nullable = false, length = 50)
     String studentCode;
 
     @NotBlank
@@ -53,7 +51,7 @@ public class Student extends BaseEntity {
     @NotBlank
     @Email
     @Size(max = 255)
-    @Column(name = "\"Email\"", nullable = false)
+    @Column(name = "\"Email\"", unique = true, nullable = false, length = 255)
     String email;
 
     @Builder.Default
@@ -115,4 +113,36 @@ public class Student extends BaseEntity {
     @Builder.Default
     @OneToMany(mappedBy = "student")
     List<SurveyResult> surveyResults = new ArrayList<>();
+
+    public Student() {
+    }
+
+    public Student(Integer studentId, User user, String studentCode, String fullName, String phoneNumber,
+                   Boolean isPhoneVerified, String email, Boolean isEmailVerified, LocalDate dateOfBirth,
+                   String gender, String university, String faculty, String major, Integer admissionYear,
+                   String currentAddress, List<EmergencyContact> emergencyContacts, List<StudentConsent> consents,
+                   List<SupportProfile> supportProfiles, List<Appointment> appointments,
+                   List<SupportRequest> supportRequests, List<SurveyResult> surveyResults) {
+        this.studentId = studentId;
+        this.user = user;
+        this.studentCode = studentCode;
+        this.fullName = fullName;
+        this.phoneNumber = phoneNumber;
+        this.isPhoneVerified = isPhoneVerified != null ? isPhoneVerified : false;
+        this.email = email;
+        this.isEmailVerified = isEmailVerified != null ? isEmailVerified : false;
+        this.dateOfBirth = dateOfBirth;
+        this.gender = gender;
+        this.university = university;
+        this.faculty = faculty;
+        this.major = major;
+        this.admissionYear = admissionYear;
+        this.currentAddress = currentAddress;
+        this.emergencyContacts = emergencyContacts != null ? emergencyContacts : new ArrayList<>();
+        this.consents = consents != null ? consents : new ArrayList<>();
+        this.supportProfiles = supportProfiles != null ? supportProfiles : new ArrayList<>();
+        this.appointments = appointments != null ? appointments : new ArrayList<>();
+        this.supportRequests = supportRequests != null ? supportRequests : new ArrayList<>();
+        this.surveyResults = surveyResults != null ? surveyResults : new ArrayList<>();
+    }
 }
