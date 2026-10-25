@@ -32,15 +32,24 @@ public class SystemLogServiceImpl implements SystemLogService {
 
     @Override
     public void log(User actor, String action, String targetEntity, Integer targetEntityId, LogResult result, String note) {
+        if ((targetEntity == null) != (targetEntityId == null)) {
+            // ck_log_target: thiếu một nửa thì bỏ cả cặp, giữ thông tin trong Note để không mất log
+            note = (note == null ? "" : note + " | ") + "target=" + targetEntity + "#" + targetEntityId;
+            targetEntity = null;
+            targetEntityId = null;
+        }
+        String finalTargetEntity = targetEntity;
+        Integer finalTargetEntityId = targetEntityId;
+        String finalNote = note;
         try {
             requiresNewTransaction.executeWithoutResult(status -> systemLogRepository.save(SystemLog.builder()
                     .user(actor)
                     .action(action)
-                    .targetEntity(targetEntity)
-                    .targetEntityId(targetEntityId)
+                    .targetEntity(finalTargetEntity)
+                    .targetEntityId(finalTargetEntityId)
                     .result(result)
                     .ipAddress(ClientIpResolver.currentIp())
-                    .note(note)
+                    .note(finalNote)
                     .build()));
         } catch (Exception ex) {
             log.warn("Không ghi được System_Logs cho action {}: {}", action, ex.getMessage());

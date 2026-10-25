@@ -4,6 +4,7 @@ import jakarta.persistence.*;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
+import org.hibernate.annotations.ColumnTransformer;
 import lombok.*;
 import lombok.experimental.FieldDefaults;
 
@@ -48,11 +49,13 @@ public class Survey extends BaseEntity {
     String version;
 
     /** JSON: câu hỏi, phương án, câu bắt buộc */
-    @Column(name = "\"Questions\"", columnDefinition = "text")
+    @ColumnTransformer(write = "?::jsonb")
+    @Column(name = "\"Questions\"", columnDefinition = "jsonb")
     String questions;
 
     /** JSON: quy tắc tính điểm */
-    @Column(name = "\"ScoringRules\"", columnDefinition = "text")
+    @ColumnTransformer(write = "?::jsonb")
+    @Column(name = "\"ScoringRules\"", columnDefinition = "jsonb")
     String scoringRules;
 
     /** Chuyên viên hoặc Quản trị viên (quyết định số 4) */

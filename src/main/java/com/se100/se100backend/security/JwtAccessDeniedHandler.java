@@ -26,7 +26,7 @@ import java.io.IOException;
 public class JwtAccessDeniedHandler implements AccessDeniedHandler {
 
     static final String ACTION_ACCESS_DENIED = "ACCESS_DENIED";
-    private static final int MAX_TARGET_LENGTH = 100;
+    private static final int MAX_NOTE_LENGTH = 500;
 
     private final SystemLogService systemLogService;
 
@@ -48,11 +48,14 @@ public class JwtAccessDeniedHandler implements AccessDeniedHandler {
         response.flushBuffer();
     }
 
-    /** Dùng chung với GlobalExceptionHandler cho trường hợp bị chặn ở @PreAuthorize */
-    public static void logDenied(SystemLogService systemLogService, String target) {
+    /**
+     * Dùng chung với GlobalExceptionHandler cho trường hợp bị chặn ở @PreAuthorize.
+     * Đường dẫn ghi vào Note: DB bắt TargetEntity và TargetEntityID cùng NULL hoặc cùng có giá trị (ck_log_target).
+     */
+    public static void logDenied(SystemLogService systemLogService, String request) {
         Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
         User user = authentication != null && authentication.getPrincipal() instanceof User principal ? principal : null;
-        String truncated = target.length() > MAX_TARGET_LENGTH ? target.substring(0, MAX_TARGET_LENGTH) : target;
-        systemLogService.log(user, ACTION_ACCESS_DENIED, truncated, null, LogResult.DENIED, null);
+        String note = request.length() > MAX_NOTE_LENGTH ? request.substring(0, MAX_NOTE_LENGTH) : request;
+        systemLogService.log(user, ACTION_ACCESS_DENIED, null, null, LogResult.DENIED, note);
     }
 }

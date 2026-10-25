@@ -5,6 +5,7 @@ import jakarta.persistence.*;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
+import org.hibernate.annotations.ColumnTransformer;
 import lombok.*;
 import lombok.experimental.FieldDefaults;
 import org.hibernate.annotations.Immutable;
@@ -58,7 +59,9 @@ public class SystemLog extends CreatedEntity {
     @Column(name = "\"Result\"", nullable = false)
     LogResult result = LogResult.SUCCESS;
 
+    /** Cột kiểu inet trong DB: ép kiểu khi ghi vì JDBC gửi chuỗi dạng varchar */
     @Size(max = 45)
+    @ColumnTransformer(write = "?::inet")
     @Column(name = "\"IPAddress\"", length = 45)
     String ipAddress;
 

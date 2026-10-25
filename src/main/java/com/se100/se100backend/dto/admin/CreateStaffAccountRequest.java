@@ -36,7 +36,7 @@ public class CreateStaffAccountRequest {
     @Size(max = 255)
     String specialization;
 
-    @Size(max = 20)
-    @Pattern(regexp = "^[0-9+]*$", message = "Số nội bộ chỉ gồm chữ số")
+    /** Để trống nếu không có; nếu nhập phải 3-15 chữ số (ràng buộc ck_counselors_phone trong DB) */
+    @Pattern(regexp = "^$|^\\+?[0-9]{3,15}$", message = "Số nội bộ gồm 3 đến 15 chữ số")
     String internalPhone;
 }

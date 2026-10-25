@@ -77,8 +77,9 @@ class AdminUserControllerSecurityTest {
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value(1003));
 
-        verify(systemLogService).log(any(User.class), eq("ACCESS_DENIED"), eq("GET /api/v1/admin/users"),
-                isNull(), eq(LogResult.DENIED), isNull());
+        // ck_log_target: TargetEntity/TargetEntityID cùng NULL, đường dẫn nằm trong Note
+        verify(systemLogService).log(any(User.class), eq("ACCESS_DENIED"), isNull(),
+                isNull(), eq(LogResult.DENIED), eq("GET /api/v1/admin/users"));
     }
 
     @Test

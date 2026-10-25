@@ -37,6 +37,12 @@ public class CounselingSession extends CreatedEntity {
     @JoinColumn(name = "\"ProfileID\"", nullable = false)
     SupportProfile profile;
 
+    /** DB có FK ghép (ProfileID, StudentID) -> Support_Profiles: phải là sinh viên của hồ sơ trên */
+    @NotNull
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "\"StudentID\"", nullable = false)
+    Student student;
+
     @NotNull
     @Column(name = "\"SessionTime\"", nullable = false)
     LocalDateTime sessionTime;

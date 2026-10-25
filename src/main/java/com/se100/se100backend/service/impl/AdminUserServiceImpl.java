@@ -159,7 +159,7 @@ public class AdminUserServiceImpl implements AdminUserService {
                     .user(user)
                     .fullName(request.getFullName().trim())
                     .specialization(request.getSpecialization())
-                    .internalPhone(request.getInternalPhone())
+                    .internalPhone(StringUtils.hasText(request.getInternalPhone()) ? request.getInternalPhone().trim() : null)
                     .build());
         }
 

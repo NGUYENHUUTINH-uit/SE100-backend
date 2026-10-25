@@ -65,6 +65,7 @@ class StudentContactAuthTest {
         JwtTokenProvider tokenProvider = new JwtTokenProvider();
         ReflectionTestUtils.setField(tokenProvider, "jwtSecret", "test-secret-key-that-is-long-enough-for-hs256-signing!!");
         ReflectionTestUtils.setField(tokenProvider, "jwtExpiration", 900_000L);
+        ReflectionTestUtils.invokeMethod(tokenProvider, "initSigningKey");
 
         authService = new AuthServiceImpl(userRepository, mock(CounselorRepository.class), studentRepository,
                 studentConsentRepository, emergencyContactRepository, passwordEncoder, tokenProvider,

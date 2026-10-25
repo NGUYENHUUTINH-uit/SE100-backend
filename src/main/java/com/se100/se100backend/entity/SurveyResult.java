@@ -3,6 +3,7 @@ package com.se100.se100backend.entity;
 import com.se100.se100backend.enums.SurveyResultStatus;
 import jakarta.persistence.*;
 import jakarta.validation.constraints.NotNull;
+import org.hibernate.annotations.ColumnTransformer;
 import lombok.*;
 import lombok.experimental.FieldDefaults;
 
@@ -35,7 +36,8 @@ public class SurveyResult extends BaseEntity {
     @Column(name = "\"Score\"")
     Double score;
 
-    @Column(name = "\"ResponsesJSON\"", columnDefinition = "text")
+    @ColumnTransformer(write = "?::jsonb")
+    @Column(name = "\"ResponsesJSON\"", columnDefinition = "jsonb")
     String responsesJson;
 
     @NotNull

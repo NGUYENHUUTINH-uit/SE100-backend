@@ -57,6 +57,15 @@ public class Appointment extends BaseEntity {
     @JoinColumn(name = "\"ProfileID\"")
     SupportProfile profile;
 
+    /** Sao chép thời gian của suất tại lúc đặt (cột NOT NULL trong DB) để kiểm tra trùng lịch BR-02 */
+    @NotNull
+    @Column(name = "\"StartTime\"", nullable = false)
+    LocalDateTime startTime;
+
+    @NotNull
+    @Column(name = "\"EndTime\"", nullable = false)
+    LocalDateTime endTime;
+
     @Builder.Default
     @NotNull
     @Enumerated(EnumType.STRING)

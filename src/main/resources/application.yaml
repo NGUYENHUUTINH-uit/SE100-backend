@@ -21,6 +21,10 @@ spring:
       hibernate:
         format_sql: true
         dialect: org.hibernate.dialect.PostgreSQLDialect
+        # DB dùng enum gốc của PostgreSQL (user_role, log_result...): gửi giá trị enum
+        # dưới dạng kiểu chưa xác định để PostgreSQL tự ép sang đúng enum của cột
+        type:
+          prefer_native_enum_types: true
 
 server:
   port: ${PORT:8080}
@@ -31,6 +35,9 @@ app:
     expiration: ${JWT_EXPIRATION:86400000} # 24 giờ tính bằng milliseconds
     refresh-expiration: ${JWT_REFRESH_EXPIRATION:604800000} # 7 ngày tính bằng milliseconds
 
+  cors:
+    # Frontend được phép gọi API (phân tách bằng dấu phẩy). Mặc định: dev local + domain trường
+    allowed-origin-patterns: ${CORS_ALLOWED_ORIGIN_PATTERNS:http://localhost:[*],http://127.0.0.1:[*],https://*.uit.edu.vn}
   contact-invitation:
     # Lời mời người liên hệ còn hiệu lực trong bao lâu
     ttl-hours: ${CONTACT_INVITATION_TTL_HOURS:72}

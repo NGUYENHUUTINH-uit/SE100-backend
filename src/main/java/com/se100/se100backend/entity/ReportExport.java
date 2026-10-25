@@ -1,9 +1,9 @@
 package com.se100.se100backend.entity;
 
+import com.se100.se100backend.enums.ReportFormat;
 import com.se100.se100backend.enums.ReportType;
 import jakarta.persistence.*;
 import jakarta.validation.constraints.NotNull;
-import jakarta.validation.constraints.Pattern;
 import lombok.*;
 import lombok.experimental.FieldDefaults;
 
@@ -45,8 +45,7 @@ public class ReportExport extends CreatedEntity {
     @Column(name = "\"PeriodTo\"", nullable = false)
     LocalDate periodTo;
 
-    /** VIEW / PDF */
-    @Pattern(regexp = "VIEW|PDF")
-    @Column(name = "\"Format\"", length = 10)
-    String format;
+    @Enumerated(EnumType.STRING)
+    @Column(name = "\"Format\"")
+    ReportFormat format;
 }
