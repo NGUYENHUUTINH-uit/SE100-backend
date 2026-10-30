@@ -148,7 +148,7 @@ public class AuthServiceImpl implements AuthService {
                 .role(UserRole.STUDENT)
                 .status(UserStatus.ACTIVE)
                 .build();
-        User savedUser = userRepository.save(user);
+        User savedUser = userRepository.saveAndFlush(user);
 
         // 5. Tạo bản ghi Student liên kết với User
         String resolvedFullName = (request.getFullName() != null && !request.getFullName().isBlank())
