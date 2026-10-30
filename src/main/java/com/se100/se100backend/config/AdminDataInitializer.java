@@ -10,12 +10,15 @@ import org.springframework.boot.CommandLineRunner;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
+import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Transactional;
+
 /**
  * Khởi tạo tài khoản Quản trị viên (Root Admin) mặc định nếu cơ sở dữ liệu chưa có.
  * Giúp đội ngũ Web đăng nhập và quản lý tài khoản chuyên viên theo đúng kiến trúc.
  */
 @Slf4j
-@Configuration
+@Component
 @RequiredArgsConstructor
 public class AdminDataInitializer implements CommandLineRunner {
 
@@ -23,6 +26,7 @@ public class AdminDataInitializer implements CommandLineRunner {
     private final PasswordEncoder passwordEncoder;
 
     @Override
+    @Transactional
     public void run(String... args) {
         String adminUsername = "admin";
         if (userRepository.findByUsername(adminUsername).isEmpty()) {
