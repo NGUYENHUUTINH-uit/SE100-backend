@@ -28,6 +28,7 @@ import com.se100.se100backend.service.RefreshTokenService;
 import com.se100.se100backend.service.SystemLogService;
 import com.se100.se100backend.util.PhoneNumberNormalizer;
 import jakarta.annotation.PostConstruct;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -72,6 +73,7 @@ public class AuthServiceImpl implements AuthService {
     /** Hash giả để so mật khẩu khi username không tồn tại, tránh lộ thông tin qua thời gian phản hồi */
     private String dummyPasswordHash;
 
+    @Autowired
     public AuthServiceImpl(UserRepository userRepository,
                            CounselorRepository counselorRepository,
                            StudentRepository studentRepository,
@@ -146,7 +148,7 @@ public class AuthServiceImpl implements AuthService {
                 .role(UserRole.STUDENT)
                 .status(UserStatus.ACTIVE)
                 .build();
-        User savedUser = userRepository.save(user);
+        User savedUser = userRepository.saveAndFlush(user);
 
         // 5. Tạo bản ghi Student liên kết với User
         String resolvedFullName = (request.getFullName() != null && !request.getFullName().isBlank())

@@ -22,7 +22,6 @@ public class RegisterRequest {
     @NotBlank(message = "Mã số sinh viên không được để trống")
     String studentCode;
 
-    @NotBlank(message = "Họ và tên không được để trống")
     String fullName;
 
     @NotBlank(message = "Email trường không được để trống")
