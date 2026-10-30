@@ -29,7 +29,8 @@ public class AdminDataInitializer implements CommandLineRunner {
     @Transactional
     public void run(String... args) {
         String adminUsername = "admin";
-        if (userRepository.findByUsername(adminUsername).isEmpty()) {
+        java.util.Optional<User> existingAdmin = userRepository.findByUsername(adminUsername);
+        if (existingAdmin.isEmpty()) {
             User admin = User.builder()
                     .username(adminUsername)
                     .passwordHash(passwordEncoder.encode("Admin@2026"))
@@ -38,6 +39,14 @@ public class AdminDataInitializer implements CommandLineRunner {
                     .build();
             userRepository.save(admin);
             log.info(">>> [DataInit] Đã tạo tài khoản Quản trị viên mặc định: username='admin', role='ADMIN'");
+        } else {
+            User admin = existingAdmin.get();
+            admin.setPasswordHash(passwordEncoder.encode("Admin@2026"));
+            admin.setRole(UserRole.ADMIN);
+            admin.setStatus(UserStatus.ACTIVE);
+            admin.setDeletedAt(null);
+            userRepository.save(admin);
+            log.info(">>> [DataInit] Đã đồng bộ tài khoản admin: password='Admin@2026', role='ADMIN', status='ACTIVE'");
         }
     }
 }
