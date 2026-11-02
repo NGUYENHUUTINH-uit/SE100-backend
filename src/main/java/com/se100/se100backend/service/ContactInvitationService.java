@@ -35,6 +35,9 @@ public interface ContactInvitationService {
      */
     User registerContact(String phoneNumber, String code, String rawPassword);
 
+    /** Các sinh viên mà người liên hệ này đang đứng tên (UC-KC03 / màn hình chính của người liên hệ) */
+    List<LinkedStudentResponse> listLinkedStudents(User contact);
+
     /** Người liên hệ đã có tài khoản chấp nhận thêm một lời mời */
     List<LinkedStudentResponse> acceptInvitation(User contact, String code);
 }

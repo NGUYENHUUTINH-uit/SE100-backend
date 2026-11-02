@@ -187,6 +187,14 @@ public class ContactInvitationServiceImpl implements ContactInvitationService {
                 .toList();
     }
 
+    @Override
+    @Transactional(readOnly = true)
+    public List<LinkedStudentResponse> listLinkedStudents(User contactUser) {
+        return contactRepository.findActiveByUserId(contactUser.getUserId()).stream()
+                .map(LinkedStudentResponse::from)
+                .toList();
+    }
+
     // ------------------------------------------------------------------ Hỗ trợ
 
     /**

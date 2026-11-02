@@ -1,11 +1,14 @@
 package com.se100.se100backend.controller;
 
 import com.se100.se100backend.dto.ApiResponse;
+import com.se100.se100backend.dto.contact.ConsentHistoryResponse;
 import com.se100.se100backend.dto.contact.ContactInvitationResponse;
 import com.se100.se100backend.dto.contact.CreateContactInvitationRequest;
 import com.se100.se100backend.dto.contact.InvitationCodeResponse;
+import com.se100.se100backend.dto.contact.UpdateAlertPermissionRequest;
 import com.se100.se100backend.entity.User;
 import com.se100.se100backend.service.ContactInvitationService;
+import com.se100.se100backend.service.SharingPermissionService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -27,6 +30,7 @@ import java.util.List;
 public class StudentContactController {
 
     private final ContactInvitationService contactInvitationService;
+    private final SharingPermissionService sharingPermissionService;
 
     @Operation(summary = "Danh sách người liên hệ và lời mời (PENDING / ACCEPTED / EXPIRED)")
     @GetMapping
@@ -64,5 +68,23 @@ public class StudentContactController {
                                                     @PathVariable Integer contactId) {
         contactInvitationService.revoke(student, contactId);
         return ResponseEntity.ok(ApiResponse.success("Đã thu hồi lời mời", null));
+    }
+
+    @Operation(summary = "Bật / tắt quyền nhận cảnh báo SOS của một người liên hệ đã chấp nhận lời mời",
+            description = "Mỗi lần đổi trạng thái được ghi vào lịch sử. Tắt quyền thì các cảnh báo đang chờ gửi tới người này bị hủy (FR-08, FR-09).")
+    @PutMapping("/{contactId}/alert-permission")
+    public ResponseEntity<ApiResponse<ContactInvitationResponse>> setAlertPermission(@AuthenticationPrincipal User student,
+                                                                                      @PathVariable Integer contactId,
+                                                                                      @Valid @RequestBody UpdateAlertPermissionRequest request) {
+        ContactInvitationResponse response = sharingPermissionService.setAlertPermission(student, contactId, request.getEnabled());
+        return ResponseEntity.ok(ApiResponse.success(
+                request.getEnabled() ? "Đã cấp quyền nhận cảnh báo" : "Đã thu hồi quyền nhận cảnh báo", response));
+    }
+
+    @Operation(summary = "Lịch sử cấp / thu hồi quyền nhận cảnh báo của một người liên hệ (mới nhất trước)")
+    @GetMapping("/{contactId}/consent-history")
+    public ResponseEntity<ApiResponse<List<ConsentHistoryResponse>>> consentHistory(@AuthenticationPrincipal User student,
+                                                                                    @PathVariable Integer contactId) {
+        return ResponseEntity.ok(ApiResponse.success(sharingPermissionService.history(student, contactId)));
     }
 }
