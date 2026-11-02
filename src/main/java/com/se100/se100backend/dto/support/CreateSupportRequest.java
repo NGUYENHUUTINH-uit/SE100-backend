@@ -30,3 +30,4 @@ public class CreateSupportRequest {
         return "CreateSupportRequest(issueGroup=" + issueGroup + ", description=[PROTECTED], contactPhone=[PROTECTED])";
     }
 }
+

@@ -154,3 +154,4 @@ class SupportRequestServiceImplTest {
         assertThrows(AppException.class, () -> supportRequestService.createRequest(studentUserA, request));
     }
 }
+

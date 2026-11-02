@@ -17,3 +17,4 @@ public interface SupportRequestRepository extends JpaRepository<SupportRequest, 
 
     Optional<SupportRequest> findByRequestCode(String requestCode);
 }
+

@@ -65,7 +65,7 @@ public class SupportRequestServiceImpl implements SupportRequestService {
                     .createdBy(studentUser)
                     .source(RequestSource.NORMAL)
                     .status(RequestStatus.PENDING)
-                    .severityLevel(SeverityLevel.NORMAL)
+                    .severityLevel(null)
                     .issueGroup(request.getIssueGroup())
                     .description(trimmedDescription)
                     .contactPhone(contactPhone)

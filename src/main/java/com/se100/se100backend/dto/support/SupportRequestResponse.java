@@ -52,3 +52,4 @@ public class SupportRequestResponse {
                 ", issueGroup=" + issueGroup + ", status=" + status + ", createdAt=" + createdAt + ")";
     }
 }
+
