@@ -117,6 +117,31 @@ class SosControllerSecurityTest {
     }
 
     @Test
+    void studentCanCancelActiveSos() throws Exception {
+        SosResponse response = SosResponse.builder()
+                .requestId(1)
+                .requestCode("SOS-20261103-ABC123")
+                .status(RequestStatus.CLOSED)
+                .source(RequestSource.STUDENT_SOS)
+                .build();
+
+        when(sosService.cancelActiveSos(any(User.class))).thenReturn(response);
+
+        mockMvc.perform(post("/api/v1/sos/cancel")
+                        .with(as(UserRole.STUDENT)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(200))
+                .andExpect(jsonPath("$.message").value("Đã hủy cảnh báo SOS thành công"));
+    }
+
+    @Test
+    void unauthenticatedCannotCancelActiveSos() throws Exception {
+        mockMvc.perform(post("/api/v1/sos/cancel"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value(1002));
+    }
+
+    @Test
     void unauthenticatedCannotTriggerSos() throws Exception {
         mockMvc.perform(post("/api/v1/sos/trigger")
                         .contentType(MediaType.APPLICATION_JSON)
