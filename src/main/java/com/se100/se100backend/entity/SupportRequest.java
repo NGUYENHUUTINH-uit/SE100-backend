@@ -96,6 +96,17 @@ public class SupportRequest extends BaseEntity {
     @Column(name = "\"ContactPhone\"", length = 20)
     String contactPhone;
 
+    /** Tọa độ GPS khi kích hoạt SOS (SE1-69) */
+    @Column(name = "\"Latitude\"")
+    Double latitude;
+
+    @Column(name = "\"Longitude\"")
+    Double longitude;
+
+    /** Thời điểm client kích hoạt SOS (SE1-69) */
+    @Column(name = "\"TriggeredAt\"")
+    LocalDateTime triggeredAt;
+
     /** US33, FR-41 */
     @Builder.Default
     @Column(name = "\"IsOutOfHours\"", nullable = false)
