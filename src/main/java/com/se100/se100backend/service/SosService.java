@@ -21,4 +21,9 @@ public interface SosService {
      * Hủy hoặc đóng sự kiện SOS đang hoạt động của sinh viên (ví dụ: bấm nhầm hoặc đã an toàn).
      */
     SosResponse cancelActiveSos(User studentUser);
+
+    /**
+     * Gửi ghi chú bổ sung hoặc báo bấm nhầm/đã an toàn cho sự kiện SOS đang hoạt động.
+     */
+    SosResponse addNote(User studentUser, com.se100.se100backend.dto.sos.AddSosNoteRequest request);
 }

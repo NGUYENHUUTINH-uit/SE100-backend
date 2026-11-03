@@ -48,6 +48,20 @@ public class SosController {
         return ResponseEntity.ok(ApiResponse.success(response));
     }
 
+    @Operation(summary = "Gửi ghi chú bổ sung hoặc báo bấm nhầm cho sự kiện SOS đang hoạt động")
+    @PostMapping("/note")
+    public ResponseEntity<ApiResponse<SosResponse>> addNote(
+            @AuthenticationPrincipal User student,
+            @Valid @RequestBody com.se100.se100backend.dto.sos.AddSosNoteRequest request
+    ) {
+        SosResponse response = sosService.addNote(student, request);
+        return ResponseEntity.ok(ApiResponse.<SosResponse>builder()
+                .code(HttpStatus.OK.value())
+                .message("Đã lưu ghi chú bổ sung thành công")
+                .data(response)
+                .build());
+    }
+
     @Operation(summary = "Hủy hoặc đóng tín hiệu SOS đang hoạt động của sinh viên (bấm nhầm hoặc đã an toàn)")
     @PostMapping("/cancel")
     public ResponseEntity<ApiResponse<SosResponse>> cancelActive(

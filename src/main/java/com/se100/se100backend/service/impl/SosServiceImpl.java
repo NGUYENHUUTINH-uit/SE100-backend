@@ -1,8 +1,10 @@
 package com.se100.se100backend.service.impl;
 
+import com.se100.se100backend.dto.sos.AddSosNoteRequest;
 import com.se100.se100backend.dto.sos.SosResponse;
 import com.se100.se100backend.dto.sos.TriggerSosRequest;
 import com.se100.se100backend.entity.EmergencyContact;
+import com.se100.se100backend.entity.RequestUpdate;
 import com.se100.se100backend.entity.Student;
 import com.se100.se100backend.entity.SupportRequest;
 import com.se100.se100backend.entity.User;
@@ -13,6 +15,7 @@ import com.se100.se100backend.event.SosAlertTriggeredEvent;
 import com.se100.se100backend.exception.AppException;
 import com.se100.se100backend.exception.ErrorCode;
 import com.se100.se100backend.repository.EmergencyContactRepository;
+import com.se100.se100backend.repository.RequestUpdateRepository;
 import com.se100.se100backend.repository.StudentRepository;
 import com.se100.se100backend.repository.SupportRequestRepository;
 import com.se100.se100backend.service.SosService;
@@ -39,6 +42,7 @@ public class SosServiceImpl implements SosService {
     private final SupportRequestRepository supportRequestRepository;
     private final StudentRepository studentRepository;
     private final EmergencyContactRepository emergencyContactRepository;
+    private final RequestUpdateRepository requestUpdateRepository;
     private final SystemLogService systemLogService;
     private final ApplicationEventPublisher eventPublisher;
 
@@ -75,14 +79,21 @@ public class SosServiceImpl implements SosService {
             return buildSosResponse(existingByKey.get(), student);
         }
 
-        // 2. Server debounce 5s: nếu vừa tạo 1 sự kiện SOS chưa đóng trong vòng 5 giây qua thì trả lại sự kiện đó
-        LocalDateTime fiveSecondsAgo = LocalDateTime.now().minusSeconds(5);
-        Optional<SupportRequest> recentSos = supportRequestRepository.findTopByStudentAndSourceAndCreatedAtAfterOrderByCreatedAtDesc(
-                student, RequestSource.STUDENT_SOS, fiveSecondsAgo);
-        if (recentSos.isPresent() && recentSos.get().getStatus() != RequestStatus.CLOSED) {
-            log.info("Server debounce: Sinh viên studentId={} đã gửi SOS cách đây dưới 5s (requestId={}). Trả lại sự kiện hiện tại.",
-                    student.getStudentId(), recentSos.get().getRequestId());
-            return buildSosResponse(recentSos.get(), student);
+        // 2. Chống tạo nhiều sự kiện SOS khi sinh viên đang có SOS chưa đóng (Acceptance Criteria SE1-39):
+        // Nếu sinh viên đang có 1 sự kiện SOS ở trạng thái ACTIVE (chưa đóng bởi chuyên viên),
+        // mọi lần bấm tiếp theo chỉ cập nhật tọa độ GPS mới nhất và trả về sự kiện hiện tại, KHÔNG tạo bản ghi mới.
+        Optional<SupportRequest> activeSos = supportRequestRepository.findTopByStudentAndSourceAndStatusInOrderByCreatedAtDesc(
+                student, RequestSource.STUDENT_SOS, ACTIVE_STATUSES);
+        if (activeSos.isPresent()) {
+            SupportRequest existing = activeSos.get();
+            log.info("Sinh viên studentId={} đang có sự kiện SOS chưa đóng (requestId={}, code={}). Trả lại sự kiện hiện tại.",
+                    student.getStudentId(), existing.getRequestId(), existing.getRequestCode());
+            if (request.getLatitude() != null && request.getLongitude() != null) {
+                existing.setLatitude(request.getLatitude());
+                existing.setLongitude(request.getLongitude());
+                supportRequestRepository.save(existing);
+            }
+            return buildSosResponse(existing, student);
         }
 
         // 3. Chuẩn bị thông tin tạo mới sự kiện SOS
@@ -157,20 +168,43 @@ public class SosServiceImpl implements SosService {
     @Override
     @Transactional
     public SosResponse cancelActiveSos(User studentUser) {
+        return addNote(studentUser, AddSosNoteRequest.builder()
+                .content("Sinh viên báo lỡ tay bấm nhầm / hiện đã an toàn")
+                .isMisclick(true)
+                .build());
+    }
+
+    @Override
+    @Transactional
+    public SosResponse addNote(User studentUser, AddSosNoteRequest request) {
         Student student = studentRepository.findById(studentUser.getUserId())
                 .orElseThrow(() -> new AppException(ErrorCode.USER_NOT_EXISTED));
 
         SupportRequest activeSos = supportRequestRepository.findTopByStudentAndSourceAndStatusInOrderByCreatedAtDesc(
                         student, RequestSource.STUDENT_SOS, ACTIVE_STATUSES)
-                .orElseThrow(() -> new AppException(ErrorCode.INVALID_REQUEST, "Không có tín hiệu SOS nào đang hoạt động để hủy"));
+                .orElseThrow(() -> new AppException(ErrorCode.REQUEST_NOT_FOUND, "Không có tín hiệu SOS nào đang hoạt động để gửi ghi chú"));
 
-        activeSos.setStatus(RequestStatus.CLOSED);
+        String rawContent = request.getContent() != null ? request.getContent().trim() : "";
+        String noteContent = Boolean.TRUE.equals(request.getIsMisclick())
+                ? "[BÁO BẤM NHẦM / ĐÃ AN TOÀN] " + (rawContent.isEmpty() ? "Sinh viên báo lỡ tay bấm nhầm / hiện đã an toàn" : rawContent)
+                : rawContent;
+
+        // 1. Lưu bản ghi RequestUpdate
+        RequestUpdate update = RequestUpdate.builder()
+                .request(activeSos)
+                .content(noteContent)
+                .createdBy(studentUser)
+                .build();
+        requestUpdateRepository.save(update);
+
+        // 2. Nối vào description của SupportRequest để hiển thị ngay trên danh sách
         String currentDesc = activeSos.getDescription() != null ? activeSos.getDescription() : "";
-        activeSos.setDescription((currentDesc + " [Sinh viên đã xác nhận an toàn]").trim());
-        SupportRequest saved = supportRequestRepository.save(activeSos);
+        String timePrefix = "[" + LocalDateTime.now().format(DateTimeFormatter.ofPattern("HH:mm:ss")) + "] ";
+        activeSos.setDescription((currentDesc.isEmpty() ? "" : currentDesc + "\n") + timePrefix + noteContent);
+        SupportRequest saved = supportRequestRepository.saveAndFlush(activeSos);
 
-        systemLogService.log(studentUser, "CANCEL_SOS", "SupportRequest",
-                saved.getRequestId(), LogResult.SUCCESS, "Sinh viên chủ động hủy/đóng tín hiệu SOS");
+        systemLogService.log(studentUser, Boolean.TRUE.equals(request.getIsMisclick()) ? "CANCEL_SOS_MISCLICK" : "ADD_SOS_NOTE",
+                "SupportRequest", saved.getRequestId(), LogResult.SUCCESS, noteContent);
 
         return buildSosResponse(saved, student);
     }
