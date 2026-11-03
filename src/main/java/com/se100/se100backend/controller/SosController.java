@@ -47,4 +47,17 @@ public class SosController {
         SosResponse response = sosService.getActiveSos(student);
         return ResponseEntity.ok(ApiResponse.success(response));
     }
+
+    @Operation(summary = "Hủy hoặc đóng tín hiệu SOS đang hoạt động của sinh viên (bấm nhầm hoặc đã an toàn)")
+    @PostMapping("/cancel")
+    public ResponseEntity<ApiResponse<SosResponse>> cancelActive(
+            @AuthenticationPrincipal User student
+    ) {
+        SosResponse response = sosService.cancelActiveSos(student);
+        return ResponseEntity.ok(ApiResponse.<SosResponse>builder()
+                .code(HttpStatus.OK.value())
+                .message("Đã hủy cảnh báo SOS thành công")
+                .data(response)
+                .build());
+    }
 }

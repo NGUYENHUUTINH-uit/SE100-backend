@@ -16,4 +16,9 @@ public interface SosService {
      * Lấy thông tin sự kiện SOS đang hoạt động (chưa đóng) của sinh viên (nếu có).
      */
     SosResponse getActiveSos(User studentUser);
+
+    /**
+     * Hủy hoặc đóng sự kiện SOS đang hoạt động của sinh viên (ví dụ: bấm nhầm hoặc đã an toàn).
+     */
+    SosResponse cancelActiveSos(User studentUser);
 }

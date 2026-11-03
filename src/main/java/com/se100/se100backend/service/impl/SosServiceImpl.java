@@ -113,7 +113,7 @@ public class SosServiceImpl implements SosService {
             try {
                 SupportRequest saved = supportRequestRepository.saveAndFlush(entity);
                 log.info("Sinh viên studentId={} đã kích hoạt SOS mã requestCode={}, id={}",
-                        student.getStudentId(), saved.getRequestCode(), saved.getRequestId());
+                    student.getStudentId(), saved.getRequestCode(), saved.getRequestId());
 
                 // Phát sự kiện để module cảnh báo xử lý sau khi transaction commit (AFTER_COMMIT)
                 eventPublisher.publishEvent(new SosAlertTriggeredEvent(saved, student));
@@ -152,6 +152,27 @@ public class SosServiceImpl implements SosService {
                         student, RequestSource.STUDENT_SOS, ACTIVE_STATUSES)
                 .map(req -> buildSosResponse(req, student))
                 .orElse(null);
+    }
+
+    @Override
+    @Transactional
+    public SosResponse cancelActiveSos(User studentUser) {
+        Student student = studentRepository.findById(studentUser.getUserId())
+                .orElseThrow(() -> new AppException(ErrorCode.USER_NOT_EXISTED));
+
+        SupportRequest activeSos = supportRequestRepository.findTopByStudentAndSourceAndStatusInOrderByCreatedAtDesc(
+                        student, RequestSource.STUDENT_SOS, ACTIVE_STATUSES)
+                .orElseThrow(() -> new AppException(ErrorCode.INVALID_REQUEST, "Không có tín hiệu SOS nào đang hoạt động để hủy"));
+
+        activeSos.setStatus(RequestStatus.CLOSED);
+        String currentDesc = activeSos.getDescription() != null ? activeSos.getDescription() : "";
+        activeSos.setDescription((currentDesc + " [Sinh viên đã xác nhận an toàn]").trim());
+        SupportRequest saved = supportRequestRepository.save(activeSos);
+
+        systemLogService.log(studentUser, "CANCEL_SOS", "SupportRequest",
+                saved.getRequestId(), LogResult.SUCCESS, "Sinh viên chủ động hủy/đóng tín hiệu SOS");
+
+        return buildSosResponse(saved, student);
     }
 
     private SosResponse buildSosResponse(SupportRequest request, Student student) {
