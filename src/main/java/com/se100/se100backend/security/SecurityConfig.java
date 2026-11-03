@@ -31,6 +31,7 @@ public class SecurityConfig {
     }
 
     private static final String[] PUBLIC_ENDPOINTS = {
+            "/error",
             "/api/v1/auth/ping",
             "/api/v1/auth/login",
             "/api/v1/auth/register",
