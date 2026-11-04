@@ -1,20 +1,29 @@
 package com.se100.se100backend.entity;
 
 import jakarta.persistence.Column;
+import jakarta.persistence.EntityListeners;
 import jakarta.persistence.MappedSuperclass;
 import lombok.Getter;
 import lombok.Setter;
+import org.springframework.data.annotation.CreatedDate;
+import org.springframework.data.annotation.LastModifiedDate;
+import org.springframework.data.jpa.domain.support.AuditingEntityListener;
 
 import java.time.LocalDateTime;
 
-/**
- * Bảng có CreatedAt + UpdatedAt + DeletedAt (xóa mềm - quyết định số 3).
- * DeletedAt chỉ dùng cho lưu trữ hệ thống, không có nút xóa trên giao diện (BR-10/NFR-09).
- */
 @Getter
 @Setter
 @MappedSuperclass
-public abstract class BaseEntity extends AuditableEntity {
+@EntityListeners(AuditingEntityListener.class)
+public abstract class BaseEntity {
+
+    @CreatedDate
+    @Column(name = "\"CreatedAt\"", updatable = false, nullable = false)
+    private LocalDateTime createdAt;
+
+    @LastModifiedDate
+    @Column(name = "\"UpdatedAt\"")
+    private LocalDateTime updatedAt;
 
     @Column(name = "\"DeletedAt\"")
     private LocalDateTime deletedAt;

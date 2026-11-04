@@ -40,8 +40,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                 String username = tokenProvider.getUsernameFromJwt(jwt);
 
                 User user = userRepository.findByUsername(username).orElse(null);
-                // Tài khoản bị khóa / tạm ngưng / xóa mềm mất quyền ngay, dù token chưa hết hạn
-                if (user != null && user.isActive()) {
+                if (user != null) {
                     SimpleGrantedAuthority authority = new SimpleGrantedAuthority("ROLE_" + user.getRole().name());
 
                     UsernamePasswordAuthenticationToken authentication = new UsernamePasswordAuthenticationToken(
