@@ -1,11 +1,18 @@
 package com.se100.se100backend.entity;
 
 import jakarta.persistence.*;
+import jakarta.validation.constraints.Email;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
 import lombok.*;
 import lombok.experimental.FieldDefaults;
+import org.hibernate.annotations.CreationTimestamp;
 
 import java.time.LocalDateTime;
 
+/**
+ * Danh sách sinh viên hợp lệ để kiểm tra khi đăng ký (FR-01).
+ */
 @Getter
 @Setter
 @Builder
@@ -19,18 +26,24 @@ public class StudentRoster {
     @Column(name = "\"RosterID\"")
     Integer rosterId;
 
-    @Column(name = "\"StudentCode\"", nullable = false, length = 50)
+    @NotBlank
+    @Size(max = 50)
+    @Column(name = "\"StudentCode\"", unique = true, nullable = false, length = 50)
     String studentCode;
 
-    @Column(name = "\"SchoolEmail\"", nullable = false, length = 150)
+    @NotBlank
+    @Email
+    @Size(max = 255)
+    @Column(name = "\"SchoolEmail\"", unique = true, nullable = false)
     String schoolEmail;
 
-    @Column(name = "\"FullName\"", length = 100)
+    @Size(max = 150)
+    @Column(name = "\"FullName\"", length = 150)
     String fullName;
 
-    @Builder.Default
-    @Column(name = "\"ImportedAt\"", nullable = false)
-    LocalDateTime importedAt = LocalDateTime.now();
+    @CreationTimestamp
+    @Column(name = "\"ImportedAt\"", updatable = false)
+    LocalDateTime importedAt;
 
     public StudentRoster() {
     }
@@ -40,6 +53,6 @@ public class StudentRoster {
         this.studentCode = studentCode;
         this.schoolEmail = schoolEmail;
         this.fullName = fullName;
-        this.importedAt = importedAt != null ? importedAt : LocalDateTime.now();
+        this.importedAt = importedAt;
     }
 }

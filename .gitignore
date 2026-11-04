@@ -36,6 +36,8 @@ build/
 .env
 .env.local
 *.env
+.env.example
 
 ### Internal Documents ###
 docs/
+.DS_Store

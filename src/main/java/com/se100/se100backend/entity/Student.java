@@ -1,90 +1,140 @@
 package com.se100.se100backend.entity;
 
 import jakarta.persistence.*;
+import jakarta.validation.constraints.*;
 import lombok.*;
 import lombok.experimental.FieldDefaults;
 
-import java.time.LocalDate;
+import org.springframework.data.domain.Persistable;
 
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * Hồ sơ sinh viên. Dùng chung khóa chính với Users (quan hệ 1-1, @MapsId).
+ */
 @Getter
 @Setter
 @Builder
+@NoArgsConstructor
+@AllArgsConstructor
 @FieldDefaults(level = AccessLevel.PRIVATE)
 @Entity
 @Table(name = "\"Students\"")
-public class Student extends BaseEntity {
+public class Student extends BaseEntity implements Persistable<Integer> {
 
     @Id
     @Column(name = "\"StudentID\"")
     Integer studentId;
 
-    @OneToOne(fetch = FetchType.LAZY)
+    @Transient
+    @Builder.Default
+    boolean isNew = true;
+
+    @Override
+    public Integer getId() {
+        return studentId;
+    }
+
+    @Override
+    public boolean isNew() {
+        return isNew;
+    }
+
+    @PostLoad
+    @PostPersist
+    void markNotNew() {
+        this.isNew = false;
+    }
+
     @MapsId
+    @OneToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "\"StudentID\"")
     User user;
 
+    @NotBlank
+    @Size(max = 50)
     @Column(name = "\"StudentCode\"", unique = true, nullable = false, length = 50)
     String studentCode;
 
-    @Column(name = "\"FullName\"", nullable = false, length = 100)
+    @NotBlank
+    @Size(max = 150)
+    @Column(name = "\"FullName\"", nullable = false, length = 150)
     String fullName;
 
+    @Pattern(regexp = "^\\+?[0-9]{9,15}$", message = "Số điện thoại không hợp lệ")
     @Column(name = "\"PhoneNumber\"", length = 20)
     String phoneNumber;
 
+    /** US21, US29: số đã xác minh */
     @Builder.Default
     @Column(name = "\"IsPhoneVerified\"", nullable = false)
     Boolean isPhoneVerified = false;
 
-    @Column(name = "\"Email\"", unique = true, nullable = false, length = 150)
+    @NotBlank
+    @Email
+    @Size(max = 255)
+    @Column(name = "\"Email\"", unique = true, nullable = false, length = 255)
     String email;
 
     @Builder.Default
     @Column(name = "\"IsEmailVerified\"", nullable = false)
     Boolean isEmailVerified = false;
 
+    @Past
     @Column(name = "\"DateOfBirth\"")
     LocalDate dateOfBirth;
 
-    @Column(name = "\"Gender\"", length = 10)
+    @Size(max = 20)
+    @Column(name = "\"Gender\"", length = 20)
     String gender;
 
-    @Column(name = "\"University\"", length = 150)
+    @Size(max = 255)
+    @Column(name = "\"University\"")
     String university;
 
-    @Column(name = "\"Faculty\"", length = 100)
+    @Size(max = 255)
+    @Column(name = "\"Faculty\"")
     String faculty;
 
-    @Column(name = "\"Major\"", length = 100)
+    @Size(max = 255)
+    @Column(name = "\"Major\"")
     String major;
 
+    @Min(1900)
+    @Max(2100)
     @Column(name = "\"AdmissionYear\"")
     Integer admissionYear;
 
-    @Column(name = "\"CurrentAddress\"", length = 255)
+    @Size(max = 500)
+    @Column(name = "\"CurrentAddress\"", length = 500)
     String currentAddress;
 
-    public Student() {
-    }
+    // ---------- Quan hệ ngược (One-to-Many) ----------
 
-    public Student(Integer studentId, User user, String studentCode, String fullName, String phoneNumber,
-                   Boolean isPhoneVerified, String email, Boolean isEmailVerified, LocalDate dateOfBirth,
-                   String gender, String university, String faculty, String major, Integer admissionYear,
-                   String currentAddress) {
-        this.studentId = studentId;
-        this.user = user;
-        this.studentCode = studentCode;
-        this.fullName = fullName;
-        this.phoneNumber = phoneNumber;
-        this.isPhoneVerified = isPhoneVerified != null ? isPhoneVerified : false;
-        this.email = email;
-        this.isEmailVerified = isEmailVerified != null ? isEmailVerified : false;
-        this.dateOfBirth = dateOfBirth;
-        this.gender = gender;
-        this.university = university;
-        this.faculty = faculty;
-        this.major = major;
-        this.admissionYear = admissionYear;
-        this.currentAddress = currentAddress;
-    }
+    @Builder.Default
+    @OneToMany(mappedBy = "student")
+    @OrderBy("priority ASC")
+    List<EmergencyContact> emergencyContacts = new ArrayList<>();
+
+    @Builder.Default
+    @OneToMany(mappedBy = "student")
+    List<StudentConsent> consents = new ArrayList<>();
+
+    @Builder.Default
+    @OneToMany(mappedBy = "student")
+    List<SupportProfile> supportProfiles = new ArrayList<>();
+
+    @Builder.Default
+    @OneToMany(mappedBy = "student")
+    List<Appointment> appointments = new ArrayList<>();
+
+    @Builder.Default
+    @OneToMany(mappedBy = "student")
+    List<SupportRequest> supportRequests = new ArrayList<>();
+
+    @Builder.Default
+    @OneToMany(mappedBy = "student")
+    List<SurveyResult> surveyResults = new ArrayList<>();
 }

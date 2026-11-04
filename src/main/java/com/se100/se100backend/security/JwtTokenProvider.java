@@ -2,15 +2,14 @@ package com.se100.se100backend.security;
 
 import com.se100.se100backend.entity.User;
 import io.jsonwebtoken.*;
-import io.jsonwebtoken.io.Decoders;
 import io.jsonwebtoken.security.Keys;
+import jakarta.annotation.PostConstruct;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 import javax.crypto.SecretKey;
 import java.nio.charset.StandardCharsets;
-import java.security.Key;
 import java.util.Date;
 
 @Slf4j
@@ -23,9 +22,31 @@ public class JwtTokenProvider {
     @Value("${app.jwt.expiration}")
     private long jwtExpiration;
 
+    private static final int MIN_SECRET_BYTES = 32; // HS256 cần khóa >= 256 bit (RFC 7518 §3.2)
+
+    private SecretKey signingKey;
+
+    /**
+     * Kiểm tra khóa ngay khi khởi động, thay vì để lần đăng nhập đầu tiên trả lỗi 500.
+     * Lưu ý: dotenv-java coi '#' là bắt đầu comment nên secret chứa '#' bị cắt ngắn âm thầm.
+     */
+    @PostConstruct
+    void initSigningKey() {
+        byte[] keyBytes = jwtSecret == null ? new byte[0] : jwtSecret.getBytes(StandardCharsets.UTF_8);
+        if (keyBytes.length < MIN_SECRET_BYTES) {
+            throw new IllegalStateException("JWT_SECRET chỉ có " + keyBytes.length + " byte, cần tối thiểu "
+                    + MIN_SECRET_BYTES + " byte. Tạo khóa mới bằng: openssl rand -base64 48 "
+                    + "(không dùng ký tự '#' trong .env vì phần sau '#' bị coi là comment).");
+        }
+        signingKey = Keys.hmacShaKeyFor(keyBytes);
+    }
+
+    public long getJwtExpiration() {
+        return jwtExpiration;
+    }
+
     private SecretKey getSigningKey() {
-        byte[] keyBytes = jwtSecret.getBytes(StandardCharsets.UTF_8);
-        return Keys.hmacShaKeyFor(keyBytes);
+        return signingKey;
     }
 
     public String generateToken(User user) {

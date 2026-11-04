@@ -9,7 +9,7 @@ import java.util.Optional;
 @Repository
 public interface StudentRosterRepository extends JpaRepository<StudentRoster, Integer> {
 
-    Optional<StudentRoster> findByStudentCodeAndSchoolEmail(String studentCode, String schoolEmail);
+    Optional<StudentRoster> findByStudentCodeAndSchoolEmailIgnoreCase(String studentCode, String schoolEmail);
 
     boolean existsByStudentCode(String studentCode);
 
