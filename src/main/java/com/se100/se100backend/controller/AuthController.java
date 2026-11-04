@@ -28,12 +28,19 @@ public class AuthController {
         return ResponseEntity.ok(ApiResponse.success("Hệ thống Hỗ trợ tâm lý & SOS sinh viên SE100 Backend đang hoạt động!"));
     }
 
-    @Operation(summary = "Đăng ký tài khoản sinh viên (Đối soát danh sách trường UIT, băm mật khẩu BCrypt)")
+    @Operation(summary = "Đăng ký sinh viên - bước 1: đối chiếu danh sách trường và gửi mã OTP về email trường",
+            description = "Gọi lại với cùng MSSV + email để gửi lại mã (tối thiểu 60 giây giữa hai lần).")
     @PostMapping("/register")
-    public ResponseEntity<ApiResponse<String>> register(@Valid @RequestBody RegisterRequest request) {
-        authService.register(request);
-        return ResponseEntity.status(HttpStatus.CREATED)
-                .body(ApiResponse.success("Đăng ký tài khoản sinh viên thành công!", null));
+    public ResponseEntity<ApiResponse<RegisterResponse>> register(@Valid @RequestBody RegisterRequest request) {
+        return ResponseEntity.ok(ApiResponse.success("Đã gửi mã xác minh tới email trường",
+                authService.register(request)));
+    }
+
+    @Operation(summary = "Đăng ký sinh viên - bước 2: nhập mã OTP, đặt mật khẩu, đồng ý 4 phạm vi dữ liệu, kích hoạt và đăng nhập")
+    @PostMapping("/register/verify")
+    public ResponseEntity<ApiResponse<LoginResponse>> verifyRegistration(@Valid @RequestBody VerifyRegistrationRequest request) {
+        return ResponseEntity.ok(ApiResponse.success("Kích hoạt tài khoản thành công",
+                authService.verifyRegistration(request)));
     }
 
     @Operation(summary = "Đăng nhập hệ thống (Sinh viên, Chuyên viên, Người liên hệ, Quản trị viên)")

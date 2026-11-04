@@ -7,7 +7,11 @@ public interface AuthService {
 
     LoginResponse login(LoginRequest request);
 
-    void register(RegisterRequest request);
+    /** Bước 1 đăng ký sinh viên: đối chiếu Roster và gửi OTP về email trường */
+    RegisterResponse register(RegisterRequest request);
+
+    /** Bước 2 đăng ký sinh viên: xác minh OTP, đặt mật khẩu, kích hoạt và đăng nhập luôn */
+    LoginResponse verifyRegistration(VerifyRegistrationRequest request);
 
     /** Đăng nhập cổng nhân sự: chỉ COUNSELOR và ADMIN */
     LoginResponse staffLogin(LoginRequest request);

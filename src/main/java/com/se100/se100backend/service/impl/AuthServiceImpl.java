@@ -5,7 +5,6 @@ import com.se100.se100backend.entity.Counselor;
 import com.se100.se100backend.entity.EmergencyContact;
 import com.se100.se100backend.entity.Student;
 import com.se100.se100backend.entity.StudentConsent;
-import com.se100.se100backend.entity.StudentRoster;
 import com.se100.se100backend.entity.User;
 import com.se100.se100backend.enums.ConsentAction;
 import com.se100.se100backend.enums.ConsentScope;
@@ -18,13 +17,13 @@ import com.se100.se100backend.repository.CounselorRepository;
 import com.se100.se100backend.repository.EmergencyContactRepository;
 import com.se100.se100backend.repository.StudentConsentRepository;
 import com.se100.se100backend.repository.StudentRepository;
-import com.se100.se100backend.repository.StudentRosterRepository;
 import com.se100.se100backend.repository.UserRepository;
 import com.se100.se100backend.security.JwtTokenProvider;
 import com.se100.se100backend.service.AuthService;
 import com.se100.se100backend.service.ContactInvitationService;
 import com.se100.se100backend.service.DeviceTokenService;
 import com.se100.se100backend.service.RefreshTokenService;
+import com.se100.se100backend.service.StudentRegistrationService;
 import com.se100.se100backend.service.SystemLogService;
 import com.se100.se100backend.util.PhoneNumberNormalizer;
 import jakarta.annotation.PostConstruct;
@@ -51,6 +50,8 @@ public class AuthServiceImpl implements AuthService {
     static final String ACTION_TOKEN_REFRESH = "TOKEN_REFRESH";
     static final String ACTION_LOGOUT = "LOGOUT";
     static final String ACTION_CHANGE_PASSWORD = "CHANGE_PASSWORD";
+    static final String ACTION_STUDENT_REGISTER = "STUDENT_REGISTER";
+    static final String ACTION_STUDENT_VERIFY_EMAIL = "STUDENT_VERIFY_EMAIL";
 
     private static final Set<UserRole> ALL_ROLES = EnumSet.allOf(UserRole.class);
     private static final Set<UserRole> STAFF_ROLES = EnumSet.of(UserRole.COUNSELOR, UserRole.ADMIN);
@@ -60,7 +61,7 @@ public class AuthServiceImpl implements AuthService {
     private final UserRepository userRepository;
     private final CounselorRepository counselorRepository;
     private final StudentRepository studentRepository;
-    private final StudentRosterRepository studentRosterRepository;
+    private final StudentRegistrationService studentRegistrationService;
     private final StudentConsentRepository studentConsentRepository;
     private final EmergencyContactRepository emergencyContactRepository;
     private final PasswordEncoder passwordEncoder;
@@ -77,7 +78,7 @@ public class AuthServiceImpl implements AuthService {
     public AuthServiceImpl(UserRepository userRepository,
                            CounselorRepository counselorRepository,
                            StudentRepository studentRepository,
-                           StudentRosterRepository studentRosterRepository,
+                           StudentRegistrationService studentRegistrationService,
                            StudentConsentRepository studentConsentRepository,
                            EmergencyContactRepository emergencyContactRepository,
                            PasswordEncoder passwordEncoder,
@@ -89,7 +90,7 @@ public class AuthServiceImpl implements AuthService {
         this.userRepository = userRepository;
         this.counselorRepository = counselorRepository;
         this.studentRepository = studentRepository;
-        this.studentRosterRepository = studentRosterRepository;
+        this.studentRegistrationService = studentRegistrationService;
         this.studentConsentRepository = studentConsentRepository;
         this.emergencyContactRepository = emergencyContactRepository;
         this.passwordEncoder = passwordEncoder;
@@ -122,50 +123,35 @@ public class AuthServiceImpl implements AuthService {
     }
 
     @Override
-    @Transactional
-    public void register(RegisterRequest request) {
-        // 1. Kiểm tra username đã tồn tại trong hệ thống chưa
-        if (userRepository.existsByUsername(request.getUsername())) {
-            throw new AppException(ErrorCode.USER_EXISTED);
+    public RegisterResponse register(RegisterRequest request) {
+        StudentRegistrationService.Started started;
+        try {
+            started = studentRegistrationService.start(request);
+        } catch (AppException ex) {
+            systemLogService.log(null, ACTION_STUDENT_REGISTER, LogResult.DENIED);
+            throw ex;
         }
+        systemLogService.log(started.user(), ACTION_STUDENT_REGISTER, LogResult.SUCCESS);
+        return started.response();
+    }
 
-        String studentCode = request.getStudentCode().trim();
-        String email = request.getEmail().trim().toLowerCase();
-
-        // 2. Đối soát thông tin với danh sách trường cung cấp (Student_Roster)
-        StudentRoster roster = studentRosterRepository.findByStudentCodeAndSchoolEmail(studentCode, email)
-                .orElseThrow(() -> new AppException(ErrorCode.STUDENT_ROSTER_NOT_FOUND));
-
-        // 3. Kiểm tra MSSV hoặc Email này đã đăng ký tài khoản trước đó chưa
-        if (studentRepository.existsByStudentCode(studentCode) || studentRepository.existsByEmail(email)) {
-            throw new AppException(ErrorCode.STUDENT_ALREADY_REGISTERED);
+    @Override
+    public LoginResponse verifyRegistration(VerifyRegistrationRequest request) {
+        validateDevice(request);
+        if (!request.getPassword().equals(request.getConfirmPassword())) {
+            throw new AppException(ErrorCode.PASSWORD_CONFIRM_MISMATCH);
         }
-
-        // 4. Tạo bản ghi User (băm mật khẩu với BCrypt)
-        User user = User.builder()
-                .username(request.getUsername())
-                .passwordHash(passwordEncoder.encode(request.getPassword()))
-                .role(UserRole.STUDENT)
-                .status(UserStatus.ACTIVE)
-                .build();
-        User savedUser = userRepository.saveAndFlush(user);
-
-        // 5. Tạo bản ghi Student liên kết với User
-        String resolvedFullName = (request.getFullName() != null && !request.getFullName().isBlank())
-                ? request.getFullName().trim()
-                : (roster.getFullName() != null ? roster.getFullName() : studentCode);
-
-        Student student = Student.builder()
-                .studentId(savedUser.getUserId())
-                .user(savedUser)
-                .studentCode(studentCode)
-                .fullName(resolvedFullName)
-                .email(email)
-                .phoneNumber(request.getPhoneNumber() != null ? request.getPhoneNumber().trim() : null)
-                .isEmailVerified(true)
-                .isPhoneVerified(false)
-                .build();
-        studentRepository.save(student);
+        User user;
+        try {
+            user = studentRegistrationService.verify(request.getEmail(), request.getOtp(), request.getPassword(),
+                    request.getConsentScopes(), request.getPolicyVersion());
+        } catch (AppException ex) {
+            systemLogService.log(null, ACTION_STUDENT_VERIFY_EMAIL, LogResult.DENIED);
+            throw ex;
+        }
+        systemLogService.log(user, ACTION_STUDENT_VERIFY_EMAIL, LogResult.SUCCESS);
+        registerDevice(user, request);
+        return buildLoginResponse(user);
     }
 
     @Override
@@ -390,13 +376,7 @@ public class AuthServiceImpl implements AuthService {
 
     /** FR-03: phạm vi nào có bản ghi mới nhất khác GRANTED (hoặc chưa có bản ghi) là còn thiếu */
     private List<ConsentScope> findMissingConsents(Integer studentId) {
-        Set<ConsentScope> decided = EnumSet.noneOf(ConsentScope.class);
-        EnumSet<ConsentScope> granted = EnumSet.noneOf(ConsentScope.class);
-        for (StudentConsent consent : studentConsentRepository.findByStudentStudentIdOrderByConsentedAtDescConsentIdDesc(studentId)) {
-            if (decided.add(consent.getScopeType()) && consent.getAction() == ConsentAction.GRANTED) {
-                granted.add(consent.getScopeType());
-            }
-        }
-        return List.copyOf(EnumSet.complementOf(granted));
+        return List.copyOf(EnumSet.complementOf(StudentConsentServiceImpl.grantedScopes(
+                studentConsentRepository.findByStudentStudentIdOrderByConsentedAtDescConsentIdDesc(studentId))));
     }
 }

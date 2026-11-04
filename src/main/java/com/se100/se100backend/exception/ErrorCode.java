@@ -16,6 +16,7 @@ public enum ErrorCode {
     REFRESH_TOKEN_INVALID(1007, "Phiên đăng nhập không hợp lệ hoặc đã hết hạn, vui lòng đăng nhập lại", HttpStatus.UNAUTHORIZED),
     STUDENT_ONLY(1008, "Cổng này chỉ dành cho Sinh viên", HttpStatus.FORBIDDEN),
     CONTACT_ONLY(1009, "Cổng này chỉ dành cho Người liên hệ khẩn cấp", HttpStatus.FORBIDDEN),
+    EMAIL_SEND_FAILED(1012, "Không gửi được email xác minh, vui lòng thử lại sau", HttpStatus.SERVICE_UNAVAILABLE),
     DATA_CONFLICT(1011, "Dữ liệu vừa bị thay đổi bởi thao tác khác, vui lòng thử lại", HttpStatus.CONFLICT),
 
     // Lỗi người dùng & sinh viên (20xx)
@@ -34,6 +35,7 @@ public enum ErrorCode {
     INVALID_STATUS_TRANSITION(2013, "Không thể chuyển tài khoản sang trạng thái này", HttpStatus.BAD_REQUEST),
     INVALID_STAFF_ROLE(2014, "Chỉ được tạo tài khoản nhân sự với vai trò COUNSELOR hoặc ADMIN", HttpStatus.BAD_REQUEST),
     STUDENT_ALREADY_REGISTERED(2015, "Mã sinh viên hoặc email này đã đăng ký tài khoản", HttpStatus.CONFLICT),
+    OTP_RESEND_TOO_SOON(2016, "Vui lòng đợi trước khi yêu cầu mã xác minh mới", HttpStatus.TOO_MANY_REQUESTS),
 
     // Lỗi người liên hệ khẩn cấp (30xx)
     CONTACT_MAX_LIMIT(3001, "Mỗi sinh viên chỉ được đăng ký tối đa 2 người liên hệ khẩn cấp", HttpStatus.BAD_REQUEST),

@@ -35,6 +35,7 @@ public class SecurityConfig {
             "/api/v1/auth/ping",
             "/api/v1/auth/login",
             "/api/v1/auth/register",
+            "/api/v1/auth/register/verify",
             "/api/v1/auth/staff/login",
             "/api/v1/auth/student/login",
             "/api/v1/auth/contact/login",

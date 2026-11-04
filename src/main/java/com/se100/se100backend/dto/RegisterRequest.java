@@ -6,39 +6,30 @@ import jakarta.validation.constraints.Size;
 import lombok.*;
 import lombok.experimental.FieldDefaults;
 
+/**
+ * Bước 1 đăng ký: đối chiếu MSSV + email với Student_Roster rồi gửi OTP về email trường.
+ * Mật khẩu KHÔNG gửi ở bước này mà ở bước xác minh, để người không đọc được email trường
+ * không thể đăng ký trước bằng mật khẩu của mình. Gọi lại cũng là "gửi lại mã".
+ */
 @Data
 @Builder
+@NoArgsConstructor
+@AllArgsConstructor
 @FieldDefaults(level = AccessLevel.PRIVATE)
 public class RegisterRequest {
 
-    @NotBlank(message = "Tên đăng nhập không được để trống")
-    @Size(min = 3, max = 50, message = "Tên đăng nhập phải từ 3 đến 50 ký tự")
-    String username;
-
-    @NotBlank(message = "Mật khẩu không được để trống")
-    @Size(min = 6, message = "Mật khẩu phải có ít nhất 6 ký tự")
-    String password;
-
     @NotBlank(message = "Mã số sinh viên không được để trống")
+    @Size(max = 20)
     String studentCode;
-
-    String fullName;
 
     @NotBlank(message = "Email trường không được để trống")
     @Email(message = "Email không đúng định dạng")
+    @Size(max = 255)
     String email;
 
+    @Size(max = 150)
+    String fullName;
+
+    @Size(max = 20)
     String phoneNumber;
-
-    public RegisterRequest() {
-    }
-
-    public RegisterRequest(String username, String password, String studentCode, String fullName, String email, String phoneNumber) {
-        this.username = username;
-        this.password = password;
-        this.studentCode = studentCode;
-        this.fullName = fullName;
-        this.email = email;
-        this.phoneNumber = phoneNumber;
-    }
 }

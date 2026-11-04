@@ -13,6 +13,19 @@ spring:
       pageable:
         max-page-size: 100 # Chặn client xin quá nhiều dòng một lần
 
+  mail:
+    # Để trống MAIL_HOST khi dev: mã OTP được in ra log thay vì gửi email
+    host: ${MAIL_HOST:}
+    port: ${MAIL_PORT:587}
+    username: ${MAIL_USERNAME:}
+    password: ${MAIL_PASSWORD:}
+    properties:
+      mail.smtp.auth: ${MAIL_SMTP_AUTH:true}
+      mail.smtp.starttls.enable: ${MAIL_SMTP_STARTTLS:true}
+      mail.smtp.connectiontimeout: 10000
+      mail.smtp.timeout: 10000
+      mail.smtp.writetimeout: 10000
+
   jpa:
     hibernate:
       ddl-auto: none
@@ -38,6 +51,15 @@ app:
   cors:
     # Frontend được phép gọi API (phân tách bằng dấu phẩy). Mặc định: dev local + domain trường
     allowed-origin-patterns: ${CORS_ALLOWED_ORIGIN_PATTERNS:http://localhost:[*],http://127.0.0.1:[*],https://*.uit.edu.vn}
+  mail:
+    from: ${MAIL_FROM:no-reply@se100.local}
+  student-registration:
+    # Mã OTP xác minh email trường hết hạn sau bao lâu
+    code-ttl-minutes: ${STUDENT_REGISTRATION_CODE_TTL_MINUTES:10}
+    # Khoảng cách tối thiểu giữa hai lần gửi mã
+    resend-cooldown-seconds: ${STUDENT_REGISTRATION_RESEND_COOLDOWN_SECONDS:60}
+    # Nhập sai quá số lần này thì mã bị hủy
+    max-attempts: ${STUDENT_REGISTRATION_MAX_ATTEMPTS:5}
   contact-invitation:
     # Lời mời người liên hệ còn hiệu lực trong bao lâu
     ttl-hours: ${CONTACT_INVITATION_TTL_HOURS:72}
