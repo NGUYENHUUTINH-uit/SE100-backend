@@ -78,6 +78,11 @@ public class Student extends BaseEntity implements Persistable<Integer> {
     @Column(name = "\"Email\"", unique = true, nullable = false, length = 255)
     String email;
 
+    @Email
+    @Size(max = 255)
+    @Column(name = "\"PersonalEmail\"", length = 255)
+    String personalEmail;
+
     @Builder.Default
     @Column(name = "\"IsEmailVerified\"", nullable = false)
     Boolean isEmailVerified = false;

@@ -36,6 +36,7 @@ public enum ErrorCode {
     INVALID_STAFF_ROLE(2014, "Chỉ được tạo tài khoản nhân sự với vai trò COUNSELOR hoặc ADMIN", HttpStatus.BAD_REQUEST),
     STUDENT_ALREADY_REGISTERED(2015, "Mã sinh viên hoặc email này đã đăng ký tài khoản", HttpStatus.CONFLICT),
     OTP_RESEND_TOO_SOON(2016, "Vui lòng đợi trước khi yêu cầu mã xác minh mới", HttpStatus.TOO_MANY_REQUESTS),
+    STUDENT_NOT_FOUND(2017, "Không tìm thấy hồ sơ sinh viên", HttpStatus.NOT_FOUND),
 
     // Lỗi người liên hệ khẩn cấp (30xx)
     CONTACT_MAX_LIMIT(3001, "Mỗi sinh viên chỉ được đăng ký tối đa 2 người liên hệ khẩn cấp", HttpStatus.BAD_REQUEST),

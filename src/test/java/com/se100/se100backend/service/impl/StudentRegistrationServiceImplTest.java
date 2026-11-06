@@ -25,6 +25,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.SimpleTransactionStatus;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.EnumSet;
 import java.util.List;
@@ -65,7 +66,17 @@ class StudentRegistrationServiceImplTest {
                 verificationRepository, passwordEncoder, emailService, consentService, tm, 10, 60, 5);
 
         when(rosterRepository.findByStudentCodeAndSchoolEmailIgnoreCase(CODE, EMAIL))
-                .thenReturn(Optional.of(StudentRoster.builder().studentCode(CODE).schoolEmail(EMAIL).fullName("Nguyễn Văn An").build()));
+                .thenReturn(Optional.of(StudentRoster.builder()
+                        .studentCode(CODE)
+                        .schoolEmail(EMAIL)
+                        .fullName("Nguyễn Văn An")
+                        .dateOfBirth(LocalDate.of(2005, 2, 10))
+                        .gender("Nam")
+                        .faculty("Khoa Khoa học Máy tính")
+                        .major("Khoa học Máy tính")
+                        .admissionYear(2023)
+                        .homeAddress("Ký túc xá Khu A ĐHQG-HCM")
+                        .build()));
         when(studentRepository.findByStudentCode(anyString())).thenReturn(Optional.empty());
         when(studentRepository.findByEmailIgnoreCase(anyString())).thenReturn(Optional.empty());
         when(verificationRepository.findTopByUserUserIdOrderByCreatedAtDesc(any())).thenReturn(Optional.empty());
@@ -113,6 +124,12 @@ class StudentRegistrationServiceImplTest {
         assertThat(student.getValue().getEmail()).isEqualTo(EMAIL);
         assertThat(student.getValue().getFullName()).isEqualTo("Nguyễn Văn An");
         assertThat(student.getValue().getPhoneNumber()).isEqualTo("+84912345678");
+        assertThat(student.getValue().getDateOfBirth()).isEqualTo(LocalDate.of(2005, 2, 10));
+        assertThat(student.getValue().getGender()).isEqualTo("Nam");
+        assertThat(student.getValue().getFaculty()).isEqualTo("Khoa Khoa học Máy tính");
+        assertThat(student.getValue().getMajor()).isEqualTo("Khoa học Máy tính");
+        assertThat(student.getValue().getAdmissionYear()).isEqualTo(2023);
+        assertThat(student.getValue().getCurrentAddress()).isEqualTo("Ký túc xá Khu A ĐHQG-HCM");
         assertThat(student.getValue().getIsEmailVerified()).isFalse();
 
         ArgumentCaptor<String> code = ArgumentCaptor.forClass(String.class);

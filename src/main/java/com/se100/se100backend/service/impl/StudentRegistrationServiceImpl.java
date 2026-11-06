@@ -203,13 +203,26 @@ public class StudentRegistrationServiceImpl implements StudentRegistrationServic
                 .role(UserRole.STUDENT)
                 .status(UserStatus.PENDING)
                 .build());
+
+        String resolvedPhone = phone;
+        if (!StringUtils.hasText(resolvedPhone) && StringUtils.hasText(roster.getPhoneNumber())) {
+            resolvedPhone = PhoneNumberNormalizer.normalize(roster.getPhoneNumber()).orElse(null);
+        }
+
         studentRepository.save(Student.builder()
                 .user(user)
                 .studentCode(studentCode)
                 .fullName(StringUtils.hasText(fullName) ? fullName.trim()
                         : StringUtils.hasText(roster.getFullName()) ? roster.getFullName() : studentCode)
                 .email(email)
-                .phoneNumber(phone)
+                .phoneNumber(resolvedPhone)
+                .dateOfBirth(roster.getDateOfBirth())
+                .gender(roster.getGender())
+                .university(StringUtils.hasText(roster.getUniversity()) ? roster.getUniversity() : "Trường ĐH Công nghệ Thông tin")
+                .faculty(roster.getFaculty())
+                .major(roster.getMajor())
+                .admissionYear(roster.getAdmissionYear())
+                .currentAddress(roster.getHomeAddress())
                 .isEmailVerified(false)
                 .isPhoneVerified(false)
                 .build());
