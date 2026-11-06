@@ -13,12 +13,14 @@ import com.se100.se100backend.service.StudentProfileService;
 import com.se100.se100backend.service.SystemLogService;
 import com.se100.se100backend.util.PhoneNumberNormalizer;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
 import java.util.Objects;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class StudentProfileServiceImpl implements StudentProfileService {
@@ -50,48 +52,52 @@ public class StudentProfileServiceImpl implements StudentProfileService {
             return;
         }
 
-        rosterRepository.findByStudentCodeAndSchoolEmailIgnoreCase(student.getStudentCode(), student.getEmail())
-                .ifPresent(roster -> {
-                    boolean changed = false;
-                    if (student.getDateOfBirth() == null && roster.getDateOfBirth() != null) {
-                        student.setDateOfBirth(roster.getDateOfBirth());
-                        changed = true;
-                    }
-                    if (student.getGender() == null && StringUtils.hasText(roster.getGender())) {
-                        student.setGender(roster.getGender());
-                        changed = true;
-                    }
-                    if (student.getPhoneNumber() == null && StringUtils.hasText(roster.getPhoneNumber())) {
-                        PhoneNumberNormalizer.normalize(roster.getPhoneNumber())
-                                .ifPresent(student::setPhoneNumber);
-                        changed = true;
-                    }
-                    if (student.getFaculty() == null && StringUtils.hasText(roster.getFaculty())) {
-                        student.setFaculty(roster.getFaculty());
-                        changed = true;
-                    }
-                    if (student.getMajor() == null && StringUtils.hasText(roster.getMajor())) {
-                        student.setMajor(roster.getMajor());
-                        changed = true;
-                    }
-                    if (student.getAdmissionYear() == null && roster.getAdmissionYear() != null) {
-                        student.setAdmissionYear(roster.getAdmissionYear());
-                        changed = true;
-                    }
-                    if (student.getUniversity() == null) {
-                        student.setUniversity(StringUtils.hasText(roster.getUniversity())
-                                ? roster.getUniversity()
-                                : "Trường ĐH Công nghệ Thông tin");
-                        changed = true;
-                    }
-                    if (student.getCurrentAddress() == null && StringUtils.hasText(roster.getHomeAddress())) {
-                        student.setCurrentAddress(roster.getHomeAddress());
-                        changed = true;
-                    }
-                    if (changed) {
-                        studentRepository.save(student);
-                    }
-                });
+        try {
+            rosterRepository.findByStudentCodeAndSchoolEmailIgnoreCase(student.getStudentCode(), student.getEmail())
+                    .ifPresent(roster -> {
+                        boolean changed = false;
+                        if (student.getDateOfBirth() == null && roster.getDateOfBirth() != null) {
+                            student.setDateOfBirth(roster.getDateOfBirth());
+                            changed = true;
+                        }
+                        if (student.getGender() == null && StringUtils.hasText(roster.getGender())) {
+                            student.setGender(roster.getGender());
+                            changed = true;
+                        }
+                        if (student.getPhoneNumber() == null && StringUtils.hasText(roster.getPhoneNumber())) {
+                            PhoneNumberNormalizer.normalize(roster.getPhoneNumber())
+                                    .ifPresent(student::setPhoneNumber);
+                            changed = true;
+                        }
+                        if (student.getFaculty() == null && StringUtils.hasText(roster.getFaculty())) {
+                            student.setFaculty(roster.getFaculty());
+                            changed = true;
+                        }
+                        if (student.getMajor() == null && StringUtils.hasText(roster.getMajor())) {
+                            student.setMajor(roster.getMajor());
+                            changed = true;
+                        }
+                        if (student.getAdmissionYear() == null && roster.getAdmissionYear() != null) {
+                            student.setAdmissionYear(roster.getAdmissionYear());
+                            changed = true;
+                        }
+                        if (student.getUniversity() == null) {
+                            student.setUniversity(StringUtils.hasText(roster.getUniversity())
+                                    ? roster.getUniversity()
+                                    : "Trường ĐH Công nghệ Thông tin");
+                            changed = true;
+                        }
+                        if (student.getCurrentAddress() == null && StringUtils.hasText(roster.getHomeAddress())) {
+                            student.setCurrentAddress(roster.getHomeAddress());
+                            changed = true;
+                        }
+                        if (changed) {
+                            studentRepository.save(student);
+                        }
+                    });
+        } catch (Exception ex) {
+            log.warn(">>> [ProfileSync] Không thể tự động đồng bộ từ Student_Roster (CSDL có thể đang chờ chạy migration V9): {}", ex.getMessage());
+        }
     }
 
     @Override
