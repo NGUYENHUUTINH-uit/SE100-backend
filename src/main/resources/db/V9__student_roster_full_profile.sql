@@ -14,6 +14,10 @@ ALTER TABLE "Student_Roster"
     ADD COLUMN IF NOT EXISTS "University"    VARCHAR(255) DEFAULT 'Trường ĐH Công nghệ Thông tin',
     ADD COLUMN IF NOT EXISTS "HomeAddress"   VARCHAR(500);
 
+-- Bổ sung cột PersonalEmail vào bảng "Students" nếu chưa tồn tại
+ALTER TABLE "Students"
+    ADD COLUMN IF NOT EXISTS "PersonalEmail" VARCHAR(255);
+
 -- 2. Cập nhật dữ liệu danh sách sinh viên trường cấp đầy đủ
 INSERT INTO "Student_Roster" (
     "StudentCode", "SchoolEmail", "FullName", "DateOfBirth", "Gender",

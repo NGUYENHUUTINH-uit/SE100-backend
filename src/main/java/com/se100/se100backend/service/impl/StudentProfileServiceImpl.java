@@ -121,6 +121,11 @@ public class StudentProfileServiceImpl implements StudentProfileService {
             }
         }
 
+        if (request.getPersonalEmail() != null) {
+            String rawEmail = request.getPersonalEmail().trim();
+            student.setPersonalEmail(rawEmail.isEmpty() ? null : rawEmail);
+        }
+
         if (request.getCurrentAddress() != null) {
             student.setCurrentAddress(request.getCurrentAddress().trim());
         }
@@ -146,6 +151,7 @@ public class StudentProfileServiceImpl implements StudentProfileService {
                 .studentCode(student.getStudentCode())
                 .fullName(student.getFullName())
                 .email(student.getEmail())
+                .personalEmail(student.getPersonalEmail() != null ? student.getPersonalEmail() : student.getEmail())
                 .phoneNumber(student.getPhoneNumber())
                 .isPhoneVerified(student.getIsPhoneVerified())
                 .isEmailVerified(student.getIsEmailVerified())

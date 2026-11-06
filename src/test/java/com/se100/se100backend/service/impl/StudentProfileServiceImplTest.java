@@ -135,6 +135,7 @@ class StudentProfileServiceImplTest {
 
         UpdateStudentProfileRequest req = UpdateStudentProfileRequest.builder()
                 .phoneNumber("0987654321")
+                .personalEmail("tinh.nguyen@gmail.com")
                 .currentAddress("KTX Khu A, Phòng 302")
                 .gender("Nam")
                 .build();
@@ -143,6 +144,7 @@ class StudentProfileServiceImplTest {
 
         assertThat(response).isNotNull();
         assertThat(response.getPhoneNumber()).isEqualTo("+84987654321");
+        assertThat(response.getPersonalEmail()).isEqualTo("tinh.nguyen@gmail.com");
         assertThat(response.getCurrentAddress()).isEqualTo("KTX Khu A, Phòng 302");
         assertThat(response.getIsPhoneVerified()).isFalse();
 
@@ -155,6 +157,19 @@ class StudentProfileServiceImplTest {
 
         UpdateStudentProfileRequest req = UpdateStudentProfileRequest.builder()
                 .phoneNumber("12345")
+                .build();
+
+        assertThatThrownBy(() -> profileService.updateProfile(studentUser, req))
+                .isInstanceOf(AppException.class)
+                .hasFieldOrPropertyWithValue("errorCode", ErrorCode.PHONE_INVALID);
+    }
+
+    @Test
+    void updateProfile_elevenDigitPhone_throwsException() {
+        when(studentRepository.findById(1)).thenReturn(Optional.of(studentEntity));
+
+        UpdateStudentProfileRequest req = UpdateStudentProfileRequest.builder()
+                .phoneNumber("09123459999")
                 .build();
 
         assertThatThrownBy(() -> profileService.updateProfile(studentUser, req))

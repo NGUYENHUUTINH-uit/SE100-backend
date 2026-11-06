@@ -16,6 +16,7 @@ public class StudentProfileResponse {
     String studentCode;
     String fullName;
     String email;
+    String personalEmail;
     String phoneNumber;
     Boolean isPhoneVerified;
     Boolean isEmailVerified;
