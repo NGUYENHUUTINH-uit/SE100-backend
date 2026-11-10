@@ -32,4 +32,10 @@ public class ContactPortalController {
         return ResponseEntity.ok(ApiResponse.success("Đã chấp nhận lời mời",
                 contactInvitationService.acceptInvitation(contact, request.getInvitationCode())));
     }
+
+    @Operation(summary = "Danh sách sinh viên mà mình đang là người liên hệ (thông tin tối thiểu, kèm trạng thái quyền nhận cảnh báo)")
+    @GetMapping("/students")
+    public ResponseEntity<ApiResponse<List<LinkedStudentResponse>>> linkedStudents(@AuthenticationPrincipal User contact) {
+        return ResponseEntity.ok(ApiResponse.success(contactInvitationService.listLinkedStudents(contact)));
+    }
 }
