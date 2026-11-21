@@ -28,16 +28,24 @@ public class DatabaseMigrationInitializer implements CommandLineRunner {
             return;
         }
         try {
-            ClassPathResource script = new ClassPathResource("db/V9__student_roster_full_profile.sql");
-            if (script.exists()) {
+            ClassPathResource v9Script = new ClassPathResource("db/V9__student_roster_full_profile.sql");
+            if (v9Script.exists()) {
                 ResourceDatabasePopulator populator = new ResourceDatabasePopulator();
-                populator.addScript(script);
+                populator.addScript(v9Script);
                 populator.setContinueOnError(true);
                 populator.execute(dataSource);
                 log.info(">>> [Migration] Đã tự động cập nhật schema và dữ liệu V9__student_roster_full_profile.sql lên Neon CSDL thành công!");
             }
+            ClassPathResource v10Script = new ClassPathResource("db/V10__surveys_schema_and_seed.sql");
+            if (v10Script.exists()) {
+                ResourceDatabasePopulator populator = new ResourceDatabasePopulator();
+                populator.addScript(v10Script);
+                populator.setContinueOnError(true);
+                populator.execute(dataSource);
+                log.info(">>> [Migration] Đã tự động cập nhật schema và dữ liệu V10__surveys_schema_and_seed.sql lên Neon CSDL thành công!");
+            }
         } catch (Exception e) {
-            log.warn(">>> [Migration] Ghi chú chạy migration V9 tự động: {}", e.getMessage());
+            log.warn(">>> [Migration] Ghi chú chạy migration tự động: {}", e.getMessage());
         }
     }
 }

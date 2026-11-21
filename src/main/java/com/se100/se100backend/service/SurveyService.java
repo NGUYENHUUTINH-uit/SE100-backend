@@ -1,0 +1,47 @@
+package com.se100.se100backend.service;
+
+import com.se100.se100backend.dto.survey.CreateSurveyRequest;
+import com.se100.se100backend.dto.survey.SurveyResponse;
+import com.se100.se100backend.entity.User;
+
+import java.util.List;
+
+public interface SurveyService {
+
+    /**
+     * Tạo bộ khảo sát mới ở trạng thái bản nháp (isApproved = false, isActiveVersion = false).
+     * Dành cho Admin hoặc Chuyên viên (FR-12, UC-KS01).
+     */
+    SurveyResponse createSurvey(User user, CreateSurveyRequest request);
+
+    /**
+     * Phê duyệt bộ khảo sát. CHỈ DUY NHẤT Chuyên viên tâm lý mới có thẩm quyền duyệt (Quyết định số 4).
+     */
+    SurveyResponse approveSurvey(User user, Integer surveyId);
+
+    /**
+     * Kích hoạt phiên bản bộ khảo sát làm phiên bản hoạt động chính thức.
+     * Chỉ kích hoạt được khi bộ khảo sát đã được phê duyệt.
+     */
+    SurveyResponse activateSurvey(User user, Integer surveyId);
+
+    /**
+     * Lấy danh sách toàn bộ các bộ khảo sát (cả nháp và đã duyệt) dành cho nhân sự (Admin/Chuyên viên).
+     */
+    List<SurveyResponse> listAllSurveys(User user);
+
+    /**
+     * Lấy danh sách các bộ khảo sát đã được phê duyệt và đang kích hoạt cho sinh viên.
+     */
+    List<SurveyResponse> listActiveSurveysForStudent();
+
+    /**
+     * Lấy bộ khảo sát hoạt động chính thức mặc định cho sinh viên thực hiện khảo sát.
+     */
+    SurveyResponse getActiveSurveyForStudent();
+
+    /**
+     * Lấy chi tiết bộ khảo sát theo ID.
+     */
+    SurveyResponse getSurveyDetail(User user, Integer surveyId);
+}

@@ -60,7 +60,18 @@ public enum ErrorCode {
     REQUEST_NOT_FOUND(5001, "Không tìm thấy yêu cầu hỗ trợ hoặc sự kiện SOS", HttpStatus.NOT_FOUND),
     DUPLICATE_SOS_REQUEST(5002, "Yêu cầu SOS gửi lặp đã được tiếp nhận xử lý", HttpStatus.CONFLICT),
     EVENT_ALREADY_CLOSED(5003, "Sự kiện hỗ trợ đã đóng, không thể thao tác thêm", HttpStatus.BAD_REQUEST),
-    CANNOT_CLOSE_WITHOUT_CALL_LOG(5004, "Sự kiện SOS chưa có nhật ký gọi điện thoại cho sinh viên, không thể đóng", HttpStatus.BAD_REQUEST);
+    CANNOT_CLOSE_WITHOUT_CALL_LOG(5004, "Sự kiện SOS chưa có nhật ký gọi điện thoại cho sinh viên, không thể đóng", HttpStatus.BAD_REQUEST),
+
+    // Lỗi Khảo sát tâm lý (60xx) - SE1-24, SE1-25, SE1-26
+    SURVEY_NOT_FOUND(6001, "Không tìm thấy bộ khảo sát", HttpStatus.NOT_FOUND),
+    SURVEY_ALREADY_EXISTS(6002, "Bộ khảo sát với tên và phiên bản này đã tồn tại", HttpStatus.CONFLICT),
+    SURVEY_NOT_APPROVED(6003, "Bộ khảo sát chưa được phê duyệt, không thể sử dụng", HttpStatus.BAD_REQUEST),
+    SURVEY_ALREADY_APPROVED(6004, "Bộ khảo sát đã được phê duyệt trước đó", HttpStatus.BAD_REQUEST),
+    COUNSELOR_ONLY_APPROVE(6005, "Chỉ chuyên viên tâm lý mới có thẩm quyền phê duyệt bộ khảo sát", HttpStatus.FORBIDDEN),
+    COUNSELOR_NOT_FOUND(6006, "Không tìm thấy thông tin chuyên viên tâm lý", HttpStatus.NOT_FOUND),
+    SURVEY_INVALID_QUESTIONS(6007, "Cấu trúc danh sách câu hỏi khảo sát không hợp lệ", HttpStatus.BAD_REQUEST),
+    SURVEY_INVALID_SCORING(6008, "Cấu trúc quy tắc tính điểm không hợp lệ", HttpStatus.BAD_REQUEST),
+    SURVEY_ACTIVE_VERSION_CONFLICT(6009, "Chỉ có thể kích hoạt bộ khảo sát đã được phê duyệt", HttpStatus.BAD_REQUEST);
 
     private final int code;
     private final String message;
