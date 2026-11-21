@@ -4,7 +4,11 @@ import com.se100.se100backend.entity.Student;
 import com.se100.se100backend.entity.SupportRequest;
 import com.se100.se100backend.enums.RequestSource;
 import com.se100.se100backend.enums.RequestStatus;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
 import java.time.LocalDateTime;
@@ -34,4 +38,30 @@ public interface SupportRequestRepository extends JpaRepository<SupportRequest, 
             RequestSource source,
             LocalDateTime createdAt
     );
+
+    @Query("""
+            SELECT r FROM SupportRequest r
+            JOIN FETCH r.student s
+            LEFT JOIN FETCH r.assignedTo c
+            LEFT JOIN FETCH r.profile p
+            WHERE r.source = :source AND r.deletedAt IS NULL
+            ORDER BY r.createdAt DESC
+            """)
+    List<SupportRequest> findAllActiveBySourceWithDetails(@Param("source") RequestSource source);
+
+    @Query("""
+            SELECT r FROM SupportRequest r
+            JOIN FETCH r.student s
+            LEFT JOIN FETCH r.assignedTo c
+            LEFT JOIN FETCH r.profile p
+            WHERE r.requestId = :requestId AND r.source = :source AND r.deletedAt IS NULL
+            """)
+    Optional<SupportRequest> findActiveByIdAndSourceWithDetails(
+            @Param("requestId") Integer requestId,
+            @Param("source") RequestSource source
+    );
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT r FROM SupportRequest r WHERE r.requestId = :requestId AND r.deletedAt IS NULL")
+    Optional<SupportRequest> findByIdForUpdate(@Param("requestId") Integer requestId);
 }

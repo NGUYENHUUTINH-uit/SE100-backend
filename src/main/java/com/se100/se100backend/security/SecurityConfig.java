@@ -70,6 +70,7 @@ public class SecurityConfig {
                         .requestMatchers(PUBLIC_ENDPOINTS).permitAll()
                         // Chặn ở tầng URL, @PreAuthorize trên controller là lớp bảo vệ thứ hai
                         .requestMatchers("/api/v1/admin/**").hasRole("ADMIN")
+                        .requestMatchers("/api/v1/counselor/**").hasRole("COUNSELOR")
                         .requestMatchers("/api/v1/students/**").hasRole("STUDENT")
                         .requestMatchers("/api/v1/contacts/**").hasRole("CONTACT")
                         .anyRequest().authenticated()
