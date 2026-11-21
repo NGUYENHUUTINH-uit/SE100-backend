@@ -1,0 +1,460 @@
+package com.se100.se100backend.service.impl;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.se100.se100backend.dto.survey.*;
+import com.se100.se100backend.entity.Counselor;
+import com.se100.se100backend.entity.Survey;
+import com.se100.se100backend.entity.User;
+import com.se100.se100backend.enums.LogResult;
+import com.se100.se100backend.enums.UserRole;
+import com.se100.se100backend.enums.UserStatus;
+import com.se100.se100backend.exception.AppException;
+import com.se100.se100backend.exception.ErrorCode;
+import com.se100.se100backend.repository.CounselorRepository;
+import com.se100.se100backend.repository.StudentRepository;
+import com.se100.se100backend.repository.SurveyRepository;
+import com.se100.se100backend.repository.SurveyResultRepository;
+import com.se100.se100backend.service.SystemLogService;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+
+import java.time.LocalDateTime;
+import java.util.List;
+import java.util.Optional;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.*;
+
+@ExtendWith(MockitoExtension.class)
+class SurveyServiceImplTest {
+
+    @Mock
+    private SurveyRepository surveyRepository;
+
+    @Mock
+    private SurveyResultRepository surveyResultRepository;
+
+    @Mock
+    private StudentRepository studentRepository;
+
+    @Mock
+    private CounselorRepository counselorRepository;
+
+    @Mock
+    private SystemLogService systemLogService;
+
+    private final ObjectMapper objectMapper = new ObjectMapper();
+
+    private SurveyServiceImpl surveyService;
+
+    private User adminUser;
+    private User counselorUser;
+    private Counselor counselorEntity;
+    private User studentUser;
+    private com.se100.se100backend.entity.Student studentEntity;
+
+    @BeforeEach
+    void setUp() {
+        surveyService = new SurveyServiceImpl(surveyRepository, surveyResultRepository, studentRepository, counselorRepository, systemLogService, objectMapper);
+
+        adminUser = User.builder().userId(1).username("admin").role(UserRole.ADMIN).status(UserStatus.ACTIVE).build();
+        counselorUser = User.builder().userId(2).username("counselor").role(UserRole.COUNSELOR).status(UserStatus.ACTIVE).build();
+        counselorEntity = Counselor.builder().counselorId(2).user(counselorUser).fullName("ThS. Nguyễn Văn Tâm").build();
+        studentUser = User.builder().userId(3).username("student").role(UserRole.STUDENT).status(UserStatus.ACTIVE).build();
+        studentEntity = com.se100.se100backend.entity.Student.builder()
+                .studentId(3)
+                .studentCode("21520003")
+                .fullName("Lê Văn C")
+                .user(studentUser)
+                .build();
+    }
+
+    private CreateSurveyRequest sampleRequest() {
+        return CreateSurveyRequest.builder()
+                .title("Khảo sát căng thẳng học đường")
+                .source("DASS-21")
+                .version("v1.0")
+                .questions(List.of(
+                        SurveyQuestionDto.builder()
+                                .id("q1")
+                                .order(1)
+                                .content("Bạn có cảm thấy lo lắng không?")
+                                .isRequired(true)
+                                .options(List.of(
+                                        SurveyOptionDto.builder().id("opt1").text("Không bao giờ").score(0).build(),
+                                        SurveyOptionDto.builder().id("opt2").text("Thường xuyên").score(3).build()
+                                ))
+                                .build()
+                ))
+                .scoringRules(ScoringRulesDto.builder()
+                        .maxScore(3)
+                        .thresholds(List.of(
+                                ScoreThresholdDto.builder().minScore(0).maxScore(1).level("Bình thường").description("Ổn").build(),
+                                ScoreThresholdDto.builder().minScore(2).maxScore(3).level("Căng thẳng").description("Cần hỗ trợ").build()
+                        ))
+                        .build())
+                .build();
+    }
+
+    @Test
+    void createSurvey_asAdmin_success_createsDraft() {
+        CreateSurveyRequest request = sampleRequest();
+        when(surveyRepository.findByTitleAndVersionAndDeletedAtIsNull("Khảo sát căng thẳng học đường", "v1.0"))
+                .thenReturn(Optional.empty());
+        when(surveyRepository.save(any(Survey.class))).thenAnswer(invocation -> {
+            Survey s = invocation.getArgument(0);
+            s.setSurveyId(10);
+            s.setCreatedAt(LocalDateTime.now());
+            return s;
+        });
+
+        SurveyResponse response = surveyService.createSurvey(adminUser, request);
+
+        assertThat(response).isNotNull();
+        assertThat(response.getSurveyId()).isEqualTo(10);
+        assertThat(response.getTitle()).isEqualTo("Khảo sát căng thẳng học đường");
+        assertThat(response.getIsApproved()).isFalse();
+        assertThat(response.getIsActiveVersion()).isFalse();
+        assertThat(response.getQuestions()).hasSize(1);
+        verify(systemLogService).log(eq(adminUser), eq("SURVEY_CREATE"), eq("Surveys"), eq(10), eq(LogResult.SUCCESS), anyString());
+    }
+
+    @Test
+    void createSurvey_asStudent_throwsStaffOnly() {
+        assertThatThrownBy(() -> surveyService.createSurvey(studentUser, sampleRequest()))
+                .isInstanceOf(AppException.class)
+                .extracting(ex -> ((AppException) ex).getErrorCode())
+                .isEqualTo(ErrorCode.STAFF_ONLY);
+    }
+
+    @Test
+    void createSurvey_duplicateTitleAndVersion_throwsAlreadyExists() {
+        CreateSurveyRequest request = sampleRequest();
+        when(surveyRepository.findByTitleAndVersionAndDeletedAtIsNull("Khảo sát căng thẳng học đường", "v1.0"))
+                .thenReturn(Optional.of(Survey.builder().surveyId(9).build()));
+
+        assertThatThrownBy(() -> surveyService.createSurvey(counselorUser, request))
+                .isInstanceOf(AppException.class)
+                .extracting(ex -> ((AppException) ex).getErrorCode())
+                .isEqualTo(ErrorCode.SURVEY_ALREADY_EXISTS);
+    }
+
+    @Test
+    void approveSurvey_asCounselor_success_setsApproved() {
+        Survey draft = Survey.builder()
+                .surveyId(10)
+                .title("Khảo sát căng thẳng học đường")
+                .version("v1.0")
+                .isApproved(false)
+                .createdBy(adminUser)
+                .build();
+
+        when(counselorRepository.findById(2)).thenReturn(Optional.of(counselorEntity));
+        when(surveyRepository.findBySurveyIdAndDeletedAtIsNull(10)).thenReturn(Optional.of(draft));
+        when(surveyRepository.save(any(Survey.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        SurveyResponse response = surveyService.approveSurvey(counselorUser, 10);
+
+        assertThat(response.getIsApproved()).isTrue();
+        assertThat(response.getApprovedById()).isEqualTo(2);
+        assertThat(response.getApprovedByName()).isEqualTo("ThS. Nguyễn Văn Tâm");
+        verify(systemLogService).log(eq(counselorUser), eq("SURVEY_APPROVE"), eq("Surveys"), eq(10), eq(LogResult.SUCCESS), anyString());
+    }
+
+    @Test
+    void approveSurvey_asAdmin_throwsCounselorOnlyApprove_Decision4() {
+        // Quyết định thiết kế số 4: Admin KHÔNG được duyệt bộ khảo sát, chỉ Chuyên viên tâm lý mới có thẩm quyền
+        assertThatThrownBy(() -> surveyService.approveSurvey(adminUser, 10))
+                .isInstanceOf(AppException.class)
+                .extracting(ex -> ((AppException) ex).getErrorCode())
+                .isEqualTo(ErrorCode.COUNSELOR_ONLY_APPROVE);
+
+        verify(systemLogService).log(eq(adminUser), eq("SURVEY_APPROVE"), eq("Surveys"), eq(10), eq(LogResult.DENIED), anyString());
+    }
+
+    @Test
+    void approveSurvey_alreadyApproved_throwsAlreadyApproved() {
+        Survey alreadyApproved = Survey.builder()
+                .surveyId(10)
+                .isApproved(true)
+                .build();
+
+        when(counselorRepository.findById(2)).thenReturn(Optional.of(counselorEntity));
+        when(surveyRepository.findBySurveyIdAndDeletedAtIsNull(10)).thenReturn(Optional.of(alreadyApproved));
+
+        assertThatThrownBy(() -> surveyService.approveSurvey(counselorUser, 10))
+                .isInstanceOf(AppException.class)
+                .extracting(ex -> ((AppException) ex).getErrorCode())
+                .isEqualTo(ErrorCode.SURVEY_ALREADY_APPROVED);
+    }
+
+    @Test
+    void activateSurvey_whenApproved_success() {
+        Survey approved = Survey.builder()
+                .surveyId(10)
+                .title("Khảo sát căng thẳng học đường")
+                .isApproved(true)
+                .isActiveVersion(false)
+                .build();
+
+        when(surveyRepository.findBySurveyIdAndDeletedAtIsNull(10)).thenReturn(Optional.of(approved));
+        when(surveyRepository.save(any(Survey.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        SurveyResponse response = surveyService.activateSurvey(adminUser, 10);
+
+        assertThat(response.getIsActiveVersion()).isTrue();
+        verify(surveyRepository).deactivateOtherVersions("Khảo sát căng thẳng học đường", 10);
+        verify(systemLogService).log(eq(adminUser), eq("SURVEY_ACTIVATE"), eq("Surveys"), eq(10), eq(LogResult.SUCCESS), anyString());
+    }
+
+    @Test
+    void activateSurvey_whenNotApproved_throwsConflict() {
+        Survey draft = Survey.builder()
+                .surveyId(10)
+                .isApproved(false)
+                .build();
+
+        when(surveyRepository.findBySurveyIdAndDeletedAtIsNull(10)).thenReturn(Optional.of(draft));
+
+        assertThatThrownBy(() -> surveyService.activateSurvey(adminUser, 10))
+                .isInstanceOf(AppException.class)
+                .extracting(ex -> ((AppException) ex).getErrorCode())
+                .isEqualTo(ErrorCode.SURVEY_ACTIVE_VERSION_CONFLICT);
+    }
+
+    @Test
+    void getSurveyDetail_asStudent_whenNotApproved_throwsNotApproved() {
+        Survey draft = Survey.builder()
+                .surveyId(10)
+                .isApproved(false)
+                .build();
+
+        when(surveyRepository.findBySurveyIdAndDeletedAtIsNull(10)).thenReturn(Optional.of(draft));
+
+        assertThatThrownBy(() -> surveyService.getSurveyDetail(studentUser, 10))
+                .isInstanceOf(AppException.class)
+                .extracting(ex -> ((AppException) ex).getErrorCode())
+                .isEqualTo(ErrorCode.SURVEY_NOT_APPROVED);
+    }
+
+    // =========================================================================
+    // SE1-25 & SE1-26 TESTS
+    // =========================================================================
+
+    private Survey sampleApprovedSurvey() {
+        return Survey.builder()
+                .surveyId(10)
+                .title("Khảo sát căng thẳng học đường")
+                .version("v1.0")
+                .isApproved(true)
+                .isActiveVersion(true)
+                .questions("[{\"id\":\"q1\",\"order\":1,\"content\":\"Lo lắng?\",\"isRequired\":true,\"options\":[{\"id\":\"opt1\",\"text\":\"Không\",\"score\":0},{\"id\":\"opt2\",\"text\":\"Có\",\"score\":3}]}]")
+                .scoringRules("{\"maxScore\":3,\"thresholds\":[{\"minScore\":0,\"maxScore\":1,\"level\":\"Bình thường\",\"description\":\"Ổn\",\"recommendation\":\"Duy trì\"},{\"minScore\":2,\"maxScore\":3,\"level\":\"Căng thẳng\",\"description\":\"Cần hỗ trợ\",\"recommendation\":\"Nên gặp chuyên viên\"}]}")
+                .build();
+    }
+
+    @Test
+    void submitSurvey_allRequiredAnswered_calculatesScoreAndComplete() {
+        Survey survey = sampleApprovedSurvey();
+        when(studentRepository.findById(3)).thenReturn(Optional.of(studentEntity));
+        when(surveyRepository.findBySurveyIdAndDeletedAtIsNull(10)).thenReturn(Optional.of(survey));
+        when(surveyResultRepository.save(any(com.se100.se100backend.entity.SurveyResult.class))).thenAnswer(invocation -> {
+            com.se100.se100backend.entity.SurveyResult r = invocation.getArgument(0);
+            r.setResultId(100);
+            r.setCreatedAt(LocalDateTime.now());
+            return r;
+        });
+
+        SubmitSurveyRequest request = SubmitSurveyRequest.builder()
+                .surveyId(10)
+                .answers(List.of(
+                        SurveyAnswerItemDto.builder().questionId("q1").optionId("opt2").score(3).build()
+                ))
+                .build();
+
+        SurveyResultResponse response = surveyService.submitSurvey(studentUser, request);
+
+        assertThat(response.getResultId()).isEqualTo(100);
+        assertThat(response.getStatus()).isEqualTo(com.se100.se100backend.enums.SurveyResultStatus.COMPLETE);
+        assertThat(response.getScore()).isEqualTo(3.0);
+        assertThat(response.getLevel()).isEqualTo("Căng thẳng");
+        assertThat(response.getRecommendation()).isEqualTo("Nên gặp chuyên viên");
+        assertThat(response.getDisclaimer()).isEqualTo(SurveyServiceImpl.DISCLAIMER_TEXT);
+        verify(systemLogService).log(eq(studentUser), eq("SURVEY_SUBMIT"), eq("Survey_Results"), eq(100), eq(LogResult.SUCCESS), anyString());
+    }
+
+    @Test
+    void submitSurvey_missingRequiredQuestion_marksIncompleteAndNullScore() {
+        Survey survey = sampleApprovedSurvey();
+        when(studentRepository.findById(3)).thenReturn(Optional.of(studentEntity));
+        when(surveyRepository.findBySurveyIdAndDeletedAtIsNull(10)).thenReturn(Optional.of(survey));
+        when(surveyResultRepository.save(any(com.se100.se100backend.entity.SurveyResult.class))).thenAnswer(invocation -> {
+            com.se100.se100backend.entity.SurveyResult r = invocation.getArgument(0);
+            r.setResultId(101);
+            r.setCreatedAt(LocalDateTime.now());
+            return r;
+        });
+
+        // Nộp câu trả lời rỗng hoặc không có q1
+        SubmitSurveyRequest request = SubmitSurveyRequest.builder()
+                .surveyId(10)
+                .answers(List.of(
+                        SurveyAnswerItemDto.builder().questionId("qOther").optionId("opt0").score(0).build()
+                ))
+                .build();
+
+        SurveyResultResponse response = surveyService.submitSurvey(studentUser, request);
+
+        assertThat(response.getStatus()).isEqualTo(com.se100.se100backend.enums.SurveyResultStatus.INCOMPLETE);
+        assertThat(response.getScore()).isNull();
+    }
+
+    @Test
+    void submitSurvey_unapprovedSurvey_throwsSurveyNotApproved() {
+        Survey unapproved = Survey.builder()
+                .surveyId(10)
+                .isApproved(false)
+                .build();
+
+        when(studentRepository.findById(3)).thenReturn(Optional.of(studentEntity));
+        when(surveyRepository.findBySurveyIdAndDeletedAtIsNull(10)).thenReturn(Optional.of(unapproved));
+
+        SubmitSurveyRequest request = SubmitSurveyRequest.builder()
+                .surveyId(10)
+                .answers(List.of(SurveyAnswerItemDto.builder().questionId("q1").optionId("opt1").score(0).build()))
+                .build();
+
+        assertThatThrownBy(() -> surveyService.submitSurvey(studentUser, request))
+                .isInstanceOf(AppException.class)
+                .extracting(ex -> ((AppException) ex).getErrorCode())
+                .isEqualTo(ErrorCode.SURVEY_NOT_APPROVED);
+    }
+
+    @Test
+    void getMyLatestResult_success() {
+        Survey survey = sampleApprovedSurvey();
+        com.se100.se100backend.entity.SurveyResult result = com.se100.se100backend.entity.SurveyResult.builder()
+                .resultId(100)
+                .student(studentEntity)
+                .survey(survey)
+                .score(1.0)
+                .status(com.se100.se100backend.enums.SurveyResultStatus.COMPLETE)
+                .build();
+        result.setCreatedAt(LocalDateTime.now());
+
+        when(surveyResultRepository.findFirstByStudent_StudentIdAndDeletedAtIsNullOrderByCreatedAtDesc(3))
+                .thenReturn(Optional.of(result));
+
+        SurveyResultResponse response = surveyService.getMyLatestResult(studentUser);
+
+        assertThat(response.getResultId()).isEqualTo(100);
+        assertThat(response.getStudentId()).isEqualTo(3);
+        assertThat(response.getScore()).isEqualTo(1.0);
+        assertThat(response.getLevel()).isEqualTo("Bình thường");
+    }
+
+    @Test
+    void getStudentResultsForCounselor_asCounselor_success() {
+        Survey survey = sampleApprovedSurvey();
+        com.se100.se100backend.entity.SurveyResult result = com.se100.se100backend.entity.SurveyResult.builder()
+                .resultId(100)
+                .student(studentEntity)
+                .survey(survey)
+                .score(2.0)
+                .status(com.se100.se100backend.enums.SurveyResultStatus.COMPLETE)
+                .build();
+        result.setCreatedAt(LocalDateTime.now());
+
+        when(surveyResultRepository.findByStudent_StudentIdAndDeletedAtIsNullOrderByCreatedAtDesc(3))
+                .thenReturn(List.of(result));
+
+        List<SurveyResultResponse> responses = surveyService.getStudentResultsForCounselor(counselorUser, 3);
+
+        assertThat(responses).hasSize(1);
+        assertThat(responses.get(0).getResultId()).isEqualTo(100);
+    }
+
+    @Test
+    void getResultDetail_asOtherStudent_throwsUnauthorized() {
+        User otherStudent = User.builder().userId(99).username("other").role(UserRole.STUDENT).build();
+        Survey survey = sampleApprovedSurvey();
+        com.se100.se100backend.entity.SurveyResult result = com.se100.se100backend.entity.SurveyResult.builder()
+                .resultId(100)
+                .student(studentEntity) // owned by studentId=3
+                .survey(survey)
+                .build();
+
+        when(surveyResultRepository.findByResultIdAndDeletedAtIsNull(100)).thenReturn(Optional.of(result));
+
+        assertThatThrownBy(() -> surveyService.getResultDetail(otherStudent, 100))
+                .isInstanceOf(AppException.class)
+                .extracting(ex -> ((AppException) ex).getErrorCode())
+                .isEqualTo(ErrorCode.UNAUTHORIZED);
+    }
+
+    @Test
+    void listAllResultsForStaff_filtersBySurveyStatusAndKeyword() {
+        Survey survey1 = sampleApprovedSurvey();
+        Survey survey2 = Survey.builder()
+                .surveyId(20)
+                .title("Khảo sát giấc ngủ")
+                .version("v1.0")
+                .isApproved(true)
+                .isActiveVersion(true)
+                .scoringRules("{\"maxScore\":3,\"thresholds\":[{\"minScore\":0,\"maxScore\":3,\"level\":\"Bình thường\",\"description\":\"Ổn\"}]}")
+                .build();
+
+        com.se100.se100backend.entity.SurveyResult r1 = com.se100.se100backend.entity.SurveyResult.builder()
+                .resultId(101)
+                .student(studentEntity) // 21520003, Lê Văn C
+                .survey(survey1)
+                .score(3.0)
+                .status(com.se100.se100backend.enums.SurveyResultStatus.COMPLETE)
+                .build();
+        r1.setCreatedAt(LocalDateTime.now());
+
+        com.se100.se100backend.entity.Student student2 = com.se100.se100backend.entity.Student.builder()
+                .studentId(4)
+                .studentCode("22520999")
+                .fullName("Nguyễn Thị D")
+                .build();
+        com.se100.se100backend.entity.SurveyResult r2 = com.se100.se100backend.entity.SurveyResult.builder()
+                .resultId(102)
+                .student(student2)
+                .survey(survey2)
+                .score(null)
+                .status(com.se100.se100backend.enums.SurveyResultStatus.INCOMPLETE)
+                .build();
+        r2.setCreatedAt(LocalDateTime.now().minusMinutes(5));
+
+        when(surveyResultRepository.findAllActiveWithStudentAndSurveyOrderByCreatedAtDesc())
+                .thenReturn(List.of(r1, r2));
+
+        assertThat(surveyService.listAllResultsForStaff(counselorUser, null, null, null)).hasSize(2);
+        assertThat(surveyService.listAllResultsForStaff(counselorUser, 10, null, null))
+                .extracting(SurveyResultResponse::getResultId)
+                .containsExactly(101);
+        assertThat(surveyService.listAllResultsForStaff(adminUser, null, com.se100.se100backend.enums.SurveyResultStatus.INCOMPLETE, null))
+                .extracting(SurveyResultResponse::getResultId)
+                .containsExactly(102);
+        assertThat(surveyService.listAllResultsForStaff(counselorUser, null, null, "22520999"))
+                .extracting(SurveyResultResponse::getStudentCode)
+                .containsExactly("22520999");
+        assertThat(surveyService.listAllResultsForStaff(counselorUser, null, null, "LÊ VĂN C"))
+                .extracting(SurveyResultResponse::getResultId)
+                .containsExactly(101);
+    }
+
+    @Test
+    void listAllResultsForStaff_asStudent_throwsStaffOnly() {
+        assertThatThrownBy(() -> surveyService.listAllResultsForStaff(studentUser, null, null, null))
+                .isInstanceOf(AppException.class)
+                .extracting(ex -> ((AppException) ex).getErrorCode())
+                .isEqualTo(ErrorCode.STAFF_ONLY);
+    }
+}

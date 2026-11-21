@@ -16,7 +16,7 @@ import javax.sql.DataSource;
  */
 @Slf4j
 @Component
-@Order(1)
+@Order(3)
 @RequiredArgsConstructor
 public class DatabaseMigrationInitializer implements CommandLineRunner {
 
@@ -27,17 +27,23 @@ public class DatabaseMigrationInitializer implements CommandLineRunner {
         if (dataSource == null) {
             return;
         }
+        runScript("db/V9__student_roster_full_profile.sql", true);
+        runScript("db/V10__surveys_schema_and_seed.sql", false);
+    }
+
+    private void runScript(String location, boolean continueOnError) {
         try {
-            ClassPathResource script = new ClassPathResource("db/V9__student_roster_full_profile.sql");
-            if (script.exists()) {
-                ResourceDatabasePopulator populator = new ResourceDatabasePopulator();
-                populator.addScript(script);
-                populator.setContinueOnError(true);
-                populator.execute(dataSource);
-                log.info(">>> [Migration] Đã tự động cập nhật schema và dữ liệu V9__student_roster_full_profile.sql lên Neon CSDL thành công!");
+            ClassPathResource script = new ClassPathResource(location);
+            if (!script.exists()) {
+                return;
             }
+            ResourceDatabasePopulator populator = new ResourceDatabasePopulator();
+            populator.addScript(script);
+            populator.setContinueOnError(continueOnError);
+            populator.execute(dataSource);
+            log.info(">>> [Migration] Đã tự động cập nhật schema và dữ liệu {} lên Neon CSDL thành công!", location);
         } catch (Exception e) {
-            log.warn(">>> [Migration] Ghi chú chạy migration V9 tự động: {}", e.getMessage());
+            log.warn(">>> [Migration] Ghi chú chạy migration {}: {}", location, e.getMessage());
         }
     }
 }
