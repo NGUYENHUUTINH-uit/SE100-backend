@@ -62,6 +62,15 @@ public interface SurveyService {
     List<com.se100.se100backend.dto.survey.SurveyResultResponse> getMyResultsHistory(User studentUser);
 
     /**
+     * Chuyên viên / Quản trị viên xem toàn bộ kết quả khảo sát của sinh viên với bộ lọc (SE1-26).
+     */
+    List<com.se100.se100backend.dto.survey.SurveyResultResponse> listAllResultsForStaff(
+            User staffUser,
+            Integer surveyId,
+            com.se100.se100backend.enums.SurveyResultStatus status,
+            String keyword);
+
+    /**
      * Chuyên viên / Quản trị viên xem kết quả khảo sát của một sinh viên cụ thể (SE1-26).
      */
     List<com.se100.se100backend.dto.survey.SurveyResultResponse> getStudentResultsForCounselor(User staffUser, Integer studentId);

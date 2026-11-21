@@ -23,6 +23,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.LocalDateTime;
 import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -68,8 +69,11 @@ public class SurveyServiceImpl implements SurveyService {
             throw new AppException(ErrorCode.STAFF_ONLY);
         }
 
-        // Kiểm tra tính duy nhất của (Title, Version)
-        if (surveyRepository.findByTitleAndVersionAndDeletedAtIsNull(request.getTitle(), request.getVersion()).isPresent()) {
+        String normalizedTitle = request.getTitle().trim();
+        String normalizedVersion = request.getVersion().trim();
+
+        // Kiểm tra tính duy nhất của (Title, Version) sau khi trim
+        if (surveyRepository.findByTitleAndVersionAndDeletedAtIsNull(normalizedTitle, normalizedVersion).isPresent()) {
             throw new AppException(ErrorCode.SURVEY_ALREADY_EXISTS);
         }
 
@@ -84,9 +88,9 @@ public class SurveyServiceImpl implements SurveyService {
         }
 
         Survey survey = Survey.builder()
-                .title(request.getTitle().trim())
+                .title(normalizedTitle)
                 .source(request.getSource() != null ? request.getSource().trim() : null)
-                .version(request.getVersion().trim())
+                .version(normalizedVersion)
                 .questions(questionsJson)
                 .scoringRules(scoringRulesJson)
                 .createdBy(user)
@@ -289,6 +293,47 @@ public class SurveyServiceImpl implements SurveyService {
         return surveyResultRepository.findByStudent_StudentIdAndDeletedAtIsNullOrderByCreatedAtDesc(studentUser.getUserId()).stream()
                 .map(this::toResultResponse)
                 .toList();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<SurveyResultResponse> listAllResultsForStaff(
+            User staffUser,
+            Integer surveyId,
+            SurveyResultStatus status,
+            String keyword) {
+        if (staffUser.getRole() != UserRole.COUNSELOR && staffUser.getRole() != UserRole.ADMIN) {
+            throw new AppException(ErrorCode.STAFF_ONLY);
+        }
+
+        String normalizedKeyword = (keyword != null && !keyword.isBlank())
+                ? keyword.trim().toLowerCase(Locale.ROOT)
+                : null;
+
+        return surveyResultRepository.findAllActiveWithStudentAndSurveyOrderByCreatedAtDesc().stream()
+                .filter(r -> surveyId == null || (r.getSurvey() != null && surveyId.equals(r.getSurvey().getSurveyId())))
+                .filter(r -> status == null || r.getStatus() == status)
+                .filter(r -> matchesResultKeyword(r, normalizedKeyword))
+                .map(this::toResultResponse)
+                .toList();
+    }
+
+    private boolean matchesResultKeyword(SurveyResult result, String normalizedKeyword) {
+        if (normalizedKeyword == null) {
+            return true;
+        }
+        String studentCode = result.getStudent() != null && result.getStudent().getStudentCode() != null
+                ? result.getStudent().getStudentCode().toLowerCase(Locale.ROOT)
+                : "";
+        String studentName = result.getStudent() != null && result.getStudent().getFullName() != null
+                ? result.getStudent().getFullName().toLowerCase(Locale.ROOT)
+                : "";
+        String surveyTitle = result.getSurvey() != null && result.getSurvey().getTitle() != null
+                ? result.getSurvey().getTitle().toLowerCase(Locale.ROOT)
+                : "";
+        return studentCode.contains(normalizedKeyword)
+                || studentName.contains(normalizedKeyword)
+                || surveyTitle.contains(normalizedKeyword);
     }
 
     @Override

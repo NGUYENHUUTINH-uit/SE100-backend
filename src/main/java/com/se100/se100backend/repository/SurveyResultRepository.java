@@ -2,6 +2,7 @@ package com.se100.se100backend.repository;
 
 import com.se100.se100backend.entity.SurveyResult;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
 import org.springframework.stereotype.Repository;
 
 import java.util.List;
@@ -17,4 +18,7 @@ public interface SurveyResultRepository extends JpaRepository<SurveyResult, Inte
     Optional<SurveyResult> findFirstByStudent_StudentIdAndDeletedAtIsNullOrderByCreatedAtDesc(Integer studentId);
 
     List<SurveyResult> findBySurvey_SurveyIdAndDeletedAtIsNullOrderByCreatedAtDesc(Integer surveyId);
+
+    @Query("SELECT r FROM SurveyResult r JOIN FETCH r.student JOIN FETCH r.survey WHERE r.deletedAt IS NULL ORDER BY r.createdAt DESC")
+    List<SurveyResult> findAllActiveWithStudentAndSurveyOrderByCreatedAtDesc();
 }

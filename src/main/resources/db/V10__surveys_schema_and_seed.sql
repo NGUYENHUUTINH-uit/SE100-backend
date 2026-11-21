@@ -33,8 +33,11 @@ CREATE TABLE IF NOT EXISTS "Survey_Results" (
 CREATE INDEX IF NOT EXISTS idx_surveys_active_approved ON "Surveys"("IsActiveVersion", "IsApproved");
 CREATE INDEX IF NOT EXISTS idx_survey_results_student ON "Survey_Results"("StudentID");
 
--- Seed sample survey if not already existing
-INSERT INTO "Surveys" ("Title", "Source", "Version", "Questions", "ScoringRules", "CreatedBy", "IsApproved", "ApprovedAt", "IsActiveVersion", "CreatedAt")
+-- Seed sample survey if not already existing (chỉ đánh dấu đã duyệt khi đã có Counselor để thỏa ck_survey_approval)
+INSERT INTO "Surveys" (
+    "Title", "Source", "Version", "Questions", "ScoringRules",
+    "CreatedBy", "IsApproved", "ApprovedBy", "ApprovedAt", "IsActiveVersion", "CreatedAt", "UpdatedAt"
+)
 SELECT 
     'Khảo sát sàng lọc căng thẳng học đường',
     'Bộ công cụ khảo sát sức khỏe tâm lý sinh viên ĐHQG-HCM',
@@ -127,11 +130,17 @@ SELECT
             }
         ]
     }'::jsonb,
-    (SELECT "UserID" FROM "Users" WHERE "Role" IN ('ADMIN', 'COUNSELOR') ORDER BY "UserID" LIMIT 1),
-    TRUE,
+    COALESCE(
+        (SELECT "UserID" FROM "Users" WHERE "Role"::text IN ('ADMIN', 'COUNSELOR') ORDER BY "UserID" LIMIT 1),
+        (SELECT "UserID" FROM "Users" ORDER BY "UserID" LIMIT 1)
+    ),
+    ((SELECT "CounselorID" FROM "Counselors" ORDER BY "CounselorID" LIMIT 1) IS NOT NULL),
+    (SELECT "CounselorID" FROM "Counselors" ORDER BY "CounselorID" LIMIT 1),
+    CASE WHEN (SELECT "CounselorID" FROM "Counselors" ORDER BY "CounselorID" LIMIT 1) IS NOT NULL THEN NOW() ELSE NULL END,
+    ((SELECT "CounselorID" FROM "Counselors" ORDER BY "CounselorID" LIMIT 1) IS NOT NULL),
     NOW(),
-    TRUE,
     NOW()
 WHERE NOT EXISTS (
     SELECT 1 FROM "Surveys" WHERE "Title" = 'Khảo sát sàng lọc căng thẳng học đường' AND "Version" = 'v1.0'
-);
+)
+AND EXISTS (SELECT 1 FROM "Users");

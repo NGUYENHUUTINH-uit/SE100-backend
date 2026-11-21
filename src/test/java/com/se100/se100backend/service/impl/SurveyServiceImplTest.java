@@ -396,4 +396,65 @@ class SurveyServiceImplTest {
                 .extracting(ex -> ((AppException) ex).getErrorCode())
                 .isEqualTo(ErrorCode.UNAUTHORIZED);
     }
+
+    @Test
+    void listAllResultsForStaff_filtersBySurveyStatusAndKeyword() {
+        Survey survey1 = sampleApprovedSurvey();
+        Survey survey2 = Survey.builder()
+                .surveyId(20)
+                .title("Khảo sát giấc ngủ")
+                .version("v1.0")
+                .isApproved(true)
+                .isActiveVersion(true)
+                .scoringRules("{\"maxScore\":3,\"thresholds\":[{\"minScore\":0,\"maxScore\":3,\"level\":\"Bình thường\",\"description\":\"Ổn\"}]}")
+                .build();
+
+        com.se100.se100backend.entity.SurveyResult r1 = com.se100.se100backend.entity.SurveyResult.builder()
+                .resultId(101)
+                .student(studentEntity) // 21520003, Lê Văn C
+                .survey(survey1)
+                .score(3.0)
+                .status(com.se100.se100backend.enums.SurveyResultStatus.COMPLETE)
+                .build();
+        r1.setCreatedAt(LocalDateTime.now());
+
+        com.se100.se100backend.entity.Student student2 = com.se100.se100backend.entity.Student.builder()
+                .studentId(4)
+                .studentCode("22520999")
+                .fullName("Nguyễn Thị D")
+                .build();
+        com.se100.se100backend.entity.SurveyResult r2 = com.se100.se100backend.entity.SurveyResult.builder()
+                .resultId(102)
+                .student(student2)
+                .survey(survey2)
+                .score(null)
+                .status(com.se100.se100backend.enums.SurveyResultStatus.INCOMPLETE)
+                .build();
+        r2.setCreatedAt(LocalDateTime.now().minusMinutes(5));
+
+        when(surveyResultRepository.findAllActiveWithStudentAndSurveyOrderByCreatedAtDesc())
+                .thenReturn(List.of(r1, r2));
+
+        assertThat(surveyService.listAllResultsForStaff(counselorUser, null, null, null)).hasSize(2);
+        assertThat(surveyService.listAllResultsForStaff(counselorUser, 10, null, null))
+                .extracting(SurveyResultResponse::getResultId)
+                .containsExactly(101);
+        assertThat(surveyService.listAllResultsForStaff(adminUser, null, com.se100.se100backend.enums.SurveyResultStatus.INCOMPLETE, null))
+                .extracting(SurveyResultResponse::getResultId)
+                .containsExactly(102);
+        assertThat(surveyService.listAllResultsForStaff(counselorUser, null, null, "22520999"))
+                .extracting(SurveyResultResponse::getStudentCode)
+                .containsExactly("22520999");
+        assertThat(surveyService.listAllResultsForStaff(counselorUser, null, null, "LÊ VĂN C"))
+                .extracting(SurveyResultResponse::getResultId)
+                .containsExactly(101);
+    }
+
+    @Test
+    void listAllResultsForStaff_asStudent_throwsStaffOnly() {
+        assertThatThrownBy(() -> surveyService.listAllResultsForStaff(studentUser, null, null, null))
+                .isInstanceOf(AppException.class)
+                .extracting(ex -> ((AppException) ex).getErrorCode())
+                .isEqualTo(ErrorCode.STAFF_ONLY);
+    }
 }

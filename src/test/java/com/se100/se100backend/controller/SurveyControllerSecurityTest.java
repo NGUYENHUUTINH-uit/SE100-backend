@@ -238,4 +238,37 @@ class SurveyControllerSecurityTest {
                         .with(as(UserRole.STUDENT)))
                 .andExpect(status().isForbidden());
     }
+
+    @Test
+    void listAllResults_asCounselor_allowed() throws Exception {
+        when(surveyService.listAllResultsForStaff(any(), eq(1), eq(com.se100.se100backend.enums.SurveyResultStatus.COMPLETE), eq("2152")))
+                .thenReturn(List.of(
+                        com.se100.se100backend.dto.survey.SurveyResultResponse.builder().resultId(21).studentCode("21522648").build()
+                ));
+
+        mockMvc.perform(get("/api/v1/surveys/results")
+                        .param("surveyId", "1")
+                        .param("status", "COMPLETE")
+                        .param("keyword", "2152")
+                        .with(as(UserRole.COUNSELOR)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[0].resultId").value(21));
+    }
+
+    @Test
+    void listAllResults_asAdmin_allowed() throws Exception {
+        when(surveyService.listAllResultsForStaff(any(), eq(null), eq(null), eq(null)))
+                .thenReturn(List.of());
+
+        mockMvc.perform(get("/api/v1/surveys/results")
+                        .with(as(UserRole.ADMIN)))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void listAllResults_asStudent_forbidden() throws Exception {
+        mockMvc.perform(get("/api/v1/surveys/results")
+                        .with(as(UserRole.STUDENT)))
+                .andExpect(status().isForbidden());
+    }
 }

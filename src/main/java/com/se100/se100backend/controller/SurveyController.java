@@ -131,6 +131,19 @@ public class SurveyController {
         return ResponseEntity.ok(ApiResponse.success(surveyService.getMyResultsHistory(user)));
     }
 
+    @Operation(summary = "Danh sách toàn bộ kết quả khảo sát của sinh viên (Chuyên viên / Quản trị viên - SE1-26)",
+            description = "Hỗ trợ lọc theo bộ khảo sát, trạng thái (COMPLETE/INCOMPLETE) và từ khóa (MSSV, họ tên, tên khảo sát).")
+    @GetMapping("/results")
+    @PreAuthorize("hasAnyRole('COUNSELOR', 'ADMIN')")
+    public ResponseEntity<ApiResponse<List<com.se100.se100backend.dto.survey.SurveyResultResponse>>> listAllResults(
+            @AuthenticationPrincipal User user,
+            @RequestParam(required = false) Integer surveyId,
+            @RequestParam(required = false) com.se100.se100backend.enums.SurveyResultStatus status,
+            @RequestParam(required = false) String keyword) {
+        return ResponseEntity.ok(ApiResponse.success(
+                surveyService.listAllResultsForStaff(user, surveyId, status, keyword)));
+    }
+
     @Operation(summary = "Chuyên viên / Quản trị viên xem kết quả khảo sát của một sinh viên (SE1-26)")
     @GetMapping("/results/students/{studentId}")
     @PreAuthorize("hasAnyRole('COUNSELOR', 'ADMIN')")
