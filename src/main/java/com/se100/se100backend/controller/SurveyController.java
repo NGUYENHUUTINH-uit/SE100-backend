@@ -94,4 +94,58 @@ public class SurveyController {
             @PathVariable Integer surveyId) {
         return ResponseEntity.ok(ApiResponse.success(surveyService.getSurveyDetail(user, surveyId)));
     }
+
+    // =========================================================================
+    // SE1-25 & SE1-26: THỰC HIỆN KHẢO SÁT & XEM KẾT QUẢ KHẢO SÁT
+    // =========================================================================
+
+    @Operation(summary = "Sinh viên nộp phiếu khảo sát (SE1-25, UC-KS02)",
+            description = "Hệ thống tự động chấm điểm và đánh giá phân loại. Thiếu câu bắt buộc sẽ lưu trạng thái INCOMPLETE.")
+    @PostMapping("/submit")
+    @PreAuthorize("hasRole('STUDENT')")
+    public ResponseEntity<ApiResponse<com.se100.se100backend.dto.survey.SurveyResultResponse>> submitSurvey(
+            @AuthenticationPrincipal User user,
+            @Valid @RequestBody com.se100.se100backend.dto.survey.SubmitSurveyRequest request) {
+        com.se100.se100backend.dto.survey.SurveyResultResponse response = surveyService.submitSurvey(user, request);
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(ApiResponse.<com.se100.se100backend.dto.survey.SurveyResultResponse>builder()
+                        .code(HttpStatus.CREATED.value())
+                        .message("Nộp phiếu khảo sát thành công")
+                        .data(response)
+                        .build());
+    }
+
+    @Operation(summary = "Sinh viên xem kết quả khảo sát mới nhất của mình (SE1-26, UC-KS03)")
+    @GetMapping("/results/my-latest")
+    @PreAuthorize("hasRole('STUDENT')")
+    public ResponseEntity<ApiResponse<com.se100.se100backend.dto.survey.SurveyResultResponse>> getMyLatestResult(
+            @AuthenticationPrincipal User user) {
+        return ResponseEntity.ok(ApiResponse.success(surveyService.getMyLatestResult(user)));
+    }
+
+    @Operation(summary = "Sinh viên xem lịch sử các lần khảo sát của mình (SE1-26)")
+    @GetMapping("/results/my-history")
+    @PreAuthorize("hasRole('STUDENT')")
+    public ResponseEntity<ApiResponse<List<com.se100.se100backend.dto.survey.SurveyResultResponse>>> getMyResultsHistory(
+            @AuthenticationPrincipal User user) {
+        return ResponseEntity.ok(ApiResponse.success(surveyService.getMyResultsHistory(user)));
+    }
+
+    @Operation(summary = "Chuyên viên / Quản trị viên xem kết quả khảo sát của một sinh viên (SE1-26)")
+    @GetMapping("/results/students/{studentId}")
+    @PreAuthorize("hasAnyRole('COUNSELOR', 'ADMIN')")
+    public ResponseEntity<ApiResponse<List<com.se100.se100backend.dto.survey.SurveyResultResponse>>> getStudentResults(
+            @AuthenticationPrincipal User user,
+            @PathVariable Integer studentId) {
+        return ResponseEntity.ok(ApiResponse.success(surveyService.getStudentResultsForCounselor(user, studentId)));
+    }
+
+    @Operation(summary = "Xem chi tiết một phiếu kết quả khảo sát theo ID (SE1-26)")
+    @GetMapping("/results/{resultId}")
+    @PreAuthorize("hasAnyRole('STUDENT', 'COUNSELOR', 'ADMIN')")
+    public ResponseEntity<ApiResponse<com.se100.se100backend.dto.survey.SurveyResultResponse>> getResultDetail(
+            @AuthenticationPrincipal User user,
+            @PathVariable Integer resultId) {
+        return ResponseEntity.ok(ApiResponse.success(surveyService.getResultDetail(user, resultId)));
+    }
 }

@@ -71,7 +71,8 @@ public enum ErrorCode {
     COUNSELOR_NOT_FOUND(6006, "Không tìm thấy thông tin chuyên viên tâm lý", HttpStatus.NOT_FOUND),
     SURVEY_INVALID_QUESTIONS(6007, "Cấu trúc danh sách câu hỏi khảo sát không hợp lệ", HttpStatus.BAD_REQUEST),
     SURVEY_INVALID_SCORING(6008, "Cấu trúc quy tắc tính điểm không hợp lệ", HttpStatus.BAD_REQUEST),
-    SURVEY_ACTIVE_VERSION_CONFLICT(6009, "Chỉ có thể kích hoạt bộ khảo sát đã được phê duyệt", HttpStatus.BAD_REQUEST);
+    SURVEY_ACTIVE_VERSION_CONFLICT(6009, "Chỉ có thể kích hoạt bộ khảo sát đã được phê duyệt", HttpStatus.BAD_REQUEST),
+    SURVEY_RESULT_NOT_FOUND(6010, "Không tìm thấy kết quả khảo sát", HttpStatus.NOT_FOUND);
 
     private final int code;
     private final String message;

@@ -1,0 +1,20 @@
+package com.se100.se100backend.repository;
+
+import com.se100.se100backend.entity.SurveyResult;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.stereotype.Repository;
+
+import java.util.List;
+import java.util.Optional;
+
+@Repository
+public interface SurveyResultRepository extends JpaRepository<SurveyResult, Integer> {
+
+    Optional<SurveyResult> findByResultIdAndDeletedAtIsNull(Integer resultId);
+
+    List<SurveyResult> findByStudent_StudentIdAndDeletedAtIsNullOrderByCreatedAtDesc(Integer studentId);
+
+    Optional<SurveyResult> findFirstByStudent_StudentIdAndDeletedAtIsNullOrderByCreatedAtDesc(Integer studentId);
+
+    List<SurveyResult> findBySurvey_SurveyIdAndDeletedAtIsNullOrderByCreatedAtDesc(Integer surveyId);
+}

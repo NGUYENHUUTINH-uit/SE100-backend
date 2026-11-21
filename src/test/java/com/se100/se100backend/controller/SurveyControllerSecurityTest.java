@@ -170,4 +170,72 @@ class SurveyControllerSecurityTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data[0].surveyId").value(1));
     }
+
+    @Test
+    void submitSurvey_asStudent_allowed() throws Exception {
+        com.se100.se100backend.dto.survey.SubmitSurveyRequest submitReq = com.se100.se100backend.dto.survey.SubmitSurveyRequest.builder()
+                .surveyId(1)
+                .answers(List.of(com.se100.se100backend.dto.survey.SurveyAnswerItemDto.builder()
+                        .questionId("q1").optionId("opt1").score(1).build()))
+                .build();
+
+        when(surveyService.submitSurvey(any(), any())).thenReturn(com.se100.se100backend.dto.survey.SurveyResultResponse.builder()
+                .resultId(10)
+                .score(1.0)
+                .build());
+
+        mockMvc.perform(post("/api/v1/surveys/submit")
+                        .with(as(UserRole.STUDENT))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(submitReq)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.resultId").value(10));
+    }
+
+    @Test
+    void submitSurvey_asAdmin_forbidden() throws Exception {
+        com.se100.se100backend.dto.survey.SubmitSurveyRequest submitReq = com.se100.se100backend.dto.survey.SubmitSurveyRequest.builder()
+                .surveyId(1)
+                .answers(List.of(com.se100.se100backend.dto.survey.SurveyAnswerItemDto.builder()
+                        .questionId("q1").optionId("opt1").score(1).build()))
+                .build();
+
+        mockMvc.perform(post("/api/v1/surveys/submit")
+                        .with(as(UserRole.ADMIN))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(submitReq)))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void getMyLatestResult_asStudent_allowed() throws Exception {
+        when(surveyService.getMyLatestResult(any())).thenReturn(com.se100.se100backend.dto.survey.SurveyResultResponse.builder()
+                .resultId(10)
+                .score(2.0)
+                .build());
+
+        mockMvc.perform(get("/api/v1/surveys/results/my-latest")
+                        .with(as(UserRole.STUDENT)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.resultId").value(10));
+    }
+
+    @Test
+    void getStudentResults_asCounselor_allowed() throws Exception {
+        when(surveyService.getStudentResultsForCounselor(any(), eq(3))).thenReturn(List.of(
+                com.se100.se100backend.dto.survey.SurveyResultResponse.builder().resultId(10).studentId(3).build()
+        ));
+
+        mockMvc.perform(get("/api/v1/surveys/results/students/3")
+                        .with(as(UserRole.COUNSELOR)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[0].resultId").value(10));
+    }
+
+    @Test
+    void getStudentResults_asStudent_forbidden() throws Exception {
+        mockMvc.perform(get("/api/v1/surveys/results/students/3")
+                        .with(as(UserRole.STUDENT)))
+                .andExpect(status().isForbidden());
+    }
 }

@@ -44,4 +44,30 @@ public interface SurveyService {
      * Lấy chi tiết bộ khảo sát theo ID.
      */
     SurveyResponse getSurveyDetail(User user, Integer surveyId);
+
+    /**
+     * Sinh viên thực hiện nộp phiếu khảo sát và hệ thống tự động chấm điểm (SE1-25, UC-KS02).
+     */
+    com.se100.se100backend.dto.survey.SurveyResultResponse submitSurvey(
+            User studentUser, com.se100.se100backend.dto.survey.SubmitSurveyRequest request);
+
+    /**
+     * Sinh viên xem kết quả khảo sát mới nhất của mình (SE1-26, UC-KS03).
+     */
+    com.se100.se100backend.dto.survey.SurveyResultResponse getMyLatestResult(User studentUser);
+
+    /**
+     * Sinh viên xem lịch sử các lần làm khảo sát của mình (SE1-26).
+     */
+    List<com.se100.se100backend.dto.survey.SurveyResultResponse> getMyResultsHistory(User studentUser);
+
+    /**
+     * Chuyên viên / Quản trị viên xem kết quả khảo sát của một sinh viên cụ thể (SE1-26).
+     */
+    List<com.se100.se100backend.dto.survey.SurveyResultResponse> getStudentResultsForCounselor(User staffUser, Integer studentId);
+
+    /**
+     * Xem chi tiết một phiếu kết quả khảo sát theo ID (SE1-26).
+     */
+    com.se100.se100backend.dto.survey.SurveyResultResponse getResultDetail(User user, Integer resultId);
 }

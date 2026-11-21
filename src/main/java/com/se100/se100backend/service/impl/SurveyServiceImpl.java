@@ -4,18 +4,18 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.se100.se100backend.dto.survey.*;
-import com.se100.se100backend.entity.Counselor;
-import com.se100.se100backend.entity.Survey;
-import com.se100.se100backend.entity.User;
+import com.se100.se100backend.entity.*;
 import com.se100.se100backend.enums.LogResult;
+import com.se100.se100backend.enums.SurveyResultStatus;
 import com.se100.se100backend.enums.UserRole;
 import com.se100.se100backend.exception.AppException;
 import com.se100.se100backend.exception.ErrorCode;
 import com.se100.se100backend.repository.CounselorRepository;
+import com.se100.se100backend.repository.StudentRepository;
 import com.se100.se100backend.repository.SurveyRepository;
+import com.se100.se100backend.repository.SurveyResultRepository;
 import com.se100.se100backend.service.SurveyService;
 import com.se100.se100backend.service.SystemLogService;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -23,26 +23,39 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.LocalDateTime;
 import java.util.Collections;
 import java.util.List;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 @Slf4j
 @Service
 public class SurveyServiceImpl implements SurveyService {
 
     private static final String TARGET_ENTITY = "Surveys";
+    private static final String TARGET_RESULT_ENTITY = "Survey_Results";
     private static final String ACTION_CREATE = "SURVEY_CREATE";
     private static final String ACTION_APPROVE = "SURVEY_APPROVE";
     private static final String ACTION_ACTIVATE = "SURVEY_ACTIVATE";
+    private static final String ACTION_SUBMIT = "SURVEY_SUBMIT";
+
+    public static final String DISCLAIMER_TEXT =
+            "Kết quả khảo sát chỉ mang tính chất mẫu tham khảo để trao đổi với chuyên viên tâm lý, không phải là chẩn đoán y khoa.";
 
     private final SurveyRepository surveyRepository;
+    private final SurveyResultRepository surveyResultRepository;
+    private final StudentRepository studentRepository;
     private final CounselorRepository counselorRepository;
     private final SystemLogService systemLogService;
     private final ObjectMapper objectMapper;
 
     public SurveyServiceImpl(SurveyRepository surveyRepository,
+                             SurveyResultRepository surveyResultRepository,
+                             StudentRepository studentRepository,
                              CounselorRepository counselorRepository,
                              SystemLogService systemLogService,
                              ObjectMapper objectMapper) {
         this.surveyRepository = surveyRepository;
+        this.surveyResultRepository = surveyResultRepository;
+        this.studentRepository = studentRepository;
         this.counselorRepository = counselorRepository;
         this.systemLogService = systemLogService;
         this.objectMapper = objectMapper != null ? objectMapper : new ObjectMapper().findAndRegisterModules();
@@ -187,20 +200,128 @@ public class SurveyServiceImpl implements SurveyService {
         return toResponse(survey);
     }
 
-    private SurveyResponse toResponse(Survey survey) {
-        List<SurveyQuestionDto> questions = Collections.emptyList();
-        ScoringRulesDto scoringRules = null;
+    // =========================================================================
+    // SE1-25 & SE1-26: THỰC HIỆN KHẢO SÁT & XEM KẾT QUẢ KHẢO SÁT
+    // =========================================================================
 
-        try {
-            if (survey.getQuestions() != null) {
-                questions = objectMapper.readValue(survey.getQuestions(), new TypeReference<>() {});
-            }
-            if (survey.getScoringRules() != null) {
-                scoringRules = objectMapper.readValue(survey.getScoringRules(), ScoringRulesDto.class);
-            }
-        } catch (JsonProcessingException e) {
-            log.warn("Lỗi đọc JSON câu hỏi/thang điểm của khảo sát ID {}: {}", survey.getSurveyId(), e.getMessage());
+    @Override
+    @Transactional
+    public SurveyResultResponse submitSurvey(User studentUser, SubmitSurveyRequest request) {
+        if (studentUser.getRole() != UserRole.STUDENT) {
+            throw new AppException(ErrorCode.STUDENT_ONLY);
         }
+
+        Student student = studentRepository.findById(studentUser.getUserId())
+                .orElseThrow(() -> new AppException(ErrorCode.STUDENT_NOT_FOUND));
+
+        Survey survey = surveyRepository.findBySurveyIdAndDeletedAtIsNull(request.getSurveyId())
+                .orElseThrow(() -> new AppException(ErrorCode.SURVEY_NOT_FOUND));
+
+        if (!Boolean.TRUE.equals(survey.getIsApproved())) {
+            throw new AppException(ErrorCode.SURVEY_NOT_APPROVED);
+        }
+
+        List<SurveyQuestionDto> questions = parseQuestions(survey.getQuestions());
+        ScoringRulesDto scoringRules = parseScoringRules(survey.getScoringRules());
+
+        // Kiểm tra tính đầy đủ: kiểm tra xem các câu hỏi bắt buộc có được trả lời không
+        Set<String> answeredQuestionIds = request.getAnswers().stream()
+                .map(SurveyAnswerItemDto::getQuestionId)
+                .collect(Collectors.toSet());
+
+        boolean hasMissingRequired = questions.stream()
+                .filter(q -> Boolean.TRUE.equals(q.getIsRequired()))
+                .anyMatch(q -> !answeredQuestionIds.contains(q.getId()));
+
+        SurveyResultStatus status;
+        Double totalScore = null;
+
+        if (hasMissingRequired) {
+            status = SurveyResultStatus.INCOMPLETE;
+        } else {
+            status = SurveyResultStatus.COMPLETE;
+            int sum = request.getAnswers().stream()
+                    .mapToInt(SurveyAnswerItemDto::getScore)
+                    .sum();
+            totalScore = (double) sum;
+        }
+
+        String responsesJson;
+        try {
+            responsesJson = objectMapper.writeValueAsString(request.getAnswers());
+        } catch (JsonProcessingException e) {
+            throw new AppException(ErrorCode.SURVEY_INVALID_QUESTIONS);
+        }
+
+        SurveyResult result = SurveyResult.builder()
+                .student(student)
+                .survey(survey)
+                .score(totalScore)
+                .responsesJson(responsesJson)
+                .status(status)
+                .build();
+
+        SurveyResult saved = surveyResultRepository.save(result);
+        systemLogService.log(studentUser, ACTION_SUBMIT, TARGET_RESULT_ENTITY, saved.getResultId(), LogResult.SUCCESS,
+                "Sinh viên nộp phiếu khảo sát: " + survey.getTitle() + ", điểm=" + totalScore + ", status=" + status);
+
+        return toResultResponse(saved, survey, student, scoringRules);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public SurveyResultResponse getMyLatestResult(User studentUser) {
+        if (studentUser.getRole() != UserRole.STUDENT) {
+            throw new AppException(ErrorCode.STUDENT_ONLY);
+        }
+        SurveyResult result = surveyResultRepository.findFirstByStudent_StudentIdAndDeletedAtIsNullOrderByCreatedAtDesc(studentUser.getUserId())
+                .orElseThrow(() -> new AppException(ErrorCode.SURVEY_RESULT_NOT_FOUND));
+
+        return toResultResponse(result);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<SurveyResultResponse> getMyResultsHistory(User studentUser) {
+        if (studentUser.getRole() != UserRole.STUDENT) {
+            throw new AppException(ErrorCode.STUDENT_ONLY);
+        }
+        return surveyResultRepository.findByStudent_StudentIdAndDeletedAtIsNullOrderByCreatedAtDesc(studentUser.getUserId()).stream()
+                .map(this::toResultResponse)
+                .toList();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<SurveyResultResponse> getStudentResultsForCounselor(User staffUser, Integer studentId) {
+        if (staffUser.getRole() != UserRole.COUNSELOR && staffUser.getRole() != UserRole.ADMIN) {
+            throw new AppException(ErrorCode.STAFF_ONLY);
+        }
+        return surveyResultRepository.findByStudent_StudentIdAndDeletedAtIsNullOrderByCreatedAtDesc(studentId).stream()
+                .map(this::toResultResponse)
+                .toList();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public SurveyResultResponse getResultDetail(User user, Integer resultId) {
+        SurveyResult result = surveyResultRepository.findByResultIdAndDeletedAtIsNull(resultId)
+                .orElseThrow(() -> new AppException(ErrorCode.SURVEY_RESULT_NOT_FOUND));
+
+        if (user.getRole() == UserRole.STUDENT && !result.getStudent().getStudentId().equals(user.getUserId())) {
+            throw new AppException(ErrorCode.UNAUTHORIZED);
+        }
+
+        return toResultResponse(result);
+    }
+
+    // =========================================================================
+    // HỖ TRỢ CHUYỂN ĐỔI ENTITY -> DTO
+    // =========================================================================
+
+    private SurveyResponse toResponse(Survey survey) {
+        List<SurveyQuestionDto> questions = parseQuestions(survey.getQuestions());
+        ScoringRulesDto scoringRules = parseScoringRules(survey.getScoringRules());
 
         return SurveyResponse.builder()
                 .surveyId(survey.getSurveyId())
@@ -219,5 +340,76 @@ public class SurveyServiceImpl implements SurveyService {
                 .createdAt(survey.getCreatedAt())
                 .updatedAt(survey.getUpdatedAt())
                 .build();
+    }
+
+    private SurveyResultResponse toResultResponse(SurveyResult result) {
+        return toResultResponse(result, result.getSurvey(), result.getStudent(), parseScoringRules(result.getSurvey().getScoringRules()));
+    }
+
+    private SurveyResultResponse toResultResponse(SurveyResult result, Survey survey, Student student, ScoringRulesDto scoringRules) {
+        List<SurveyAnswerItemDto> answers = Collections.emptyList();
+        try {
+            if (result.getResponsesJson() != null) {
+                answers = objectMapper.readValue(result.getResponsesJson(), new TypeReference<>() {});
+            }
+        } catch (JsonProcessingException e) {
+            log.warn("Lỗi đọc JSON câu trả lời của kết quả ID {}: {}", result.getResultId(), e.getMessage());
+        }
+
+        String level = "Chưa xác định";
+        String levelDescription = "Phiếu khảo sát chưa đủ dữ liệu tính điểm.";
+        String recommendation = null;
+        Integer maxScore = scoringRules != null ? scoringRules.getMaxScore() : null;
+
+        if (result.getScore() != null && scoringRules != null && scoringRules.getThresholds() != null) {
+            int scoreInt = result.getScore().intValue();
+            for (ScoreThresholdDto threshold : scoringRules.getThresholds()) {
+                if (scoreInt >= threshold.getMinScore() && scoreInt <= threshold.getMaxScore()) {
+                    level = threshold.getLevel();
+                    levelDescription = threshold.getDescription();
+                    recommendation = threshold.getRecommendation();
+                    break;
+                }
+            }
+        }
+
+        return SurveyResultResponse.builder()
+                .resultId(result.getResultId())
+                .surveyId(survey.getSurveyId())
+                .surveyTitle(survey.getTitle())
+                .surveyVersion(survey.getVersion())
+                .studentId(student.getStudentId())
+                .studentName(student.getFullName())
+                .studentCode(student.getStudentCode())
+                .score(result.getScore())
+                .maxScore(maxScore)
+                .level(level)
+                .levelDescription(levelDescription)
+                .recommendation(recommendation)
+                .responses(answers)
+                .status(result.getStatus())
+                .disclaimer(DISCLAIMER_TEXT)
+                .createdAt(result.getCreatedAt())
+                .build();
+    }
+
+    private List<SurveyQuestionDto> parseQuestions(String json) {
+        if (json == null) return Collections.emptyList();
+        try {
+            return objectMapper.readValue(json, new TypeReference<>() {});
+        } catch (JsonProcessingException e) {
+            log.warn("Lỗi parse câu hỏi JSON: {}", e.getMessage());
+            return Collections.emptyList();
+        }
+    }
+
+    private ScoringRulesDto parseScoringRules(String json) {
+        if (json == null) return null;
+        try {
+            return objectMapper.readValue(json, ScoringRulesDto.class);
+        } catch (JsonProcessingException e) {
+            log.warn("Lỗi parse quy tắc tính điểm JSON: {}", e.getMessage());
+            return null;
+        }
     }
 }
