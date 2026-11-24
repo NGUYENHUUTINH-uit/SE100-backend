@@ -7,6 +7,9 @@ spring:
     username: ${DB_USERNAME}
     password: ${DB_PASSWORD}
     driver-class-name: org.postgresql.Driver
+    hikari:
+      # Neon mặc định chạy GMT; trigger so sánh LOCALTIMESTAMP với giờ app ghi (giờ Việt Nam)
+      connection-init-sql: "SET TIME ZONE '${APP_TIME_ZONE:Asia/Ho_Chi_Minh}'"
 
   data:
     web:

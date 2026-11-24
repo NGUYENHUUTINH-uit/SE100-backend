@@ -55,6 +55,9 @@ public enum ErrorCode {
     APPOINTMENT_NOT_FOUND(4002, "Không tìm thấy lịch hẹn", HttpStatus.NOT_FOUND),
     APPOINTMENT_TIME_INVALID(4003, "Thời gian đặt lịch không hợp lệ hoặc đã qua", HttpStatus.BAD_REQUEST),
     CANNOT_CANCEL_PAST_APPOINTMENT(4004, "Chỉ được hủy hoặc đổi lịch trước giờ hẹn", HttpStatus.BAD_REQUEST),
+    AVAILABILITY_OVERLAP(4005, "Khung giờ này trùng với lịch làm việc đã có", HttpStatus.CONFLICT),
+    AVAILABILITY_NOT_FOUND(4006, "Không tìm thấy suất trống", HttpStatus.NOT_FOUND),
+    STUDENT_APPOINTMENT_OVERLAP(4007, "Bạn đã có lịch hẹn khác trùng giờ này", HttpStatus.CONFLICT),
 
     // Lỗi Yêu cầu hỗ trợ & SOS (50xx)
     REQUEST_NOT_FOUND(5001, "Không tìm thấy yêu cầu hỗ trợ hoặc sự kiện SOS", HttpStatus.NOT_FOUND),

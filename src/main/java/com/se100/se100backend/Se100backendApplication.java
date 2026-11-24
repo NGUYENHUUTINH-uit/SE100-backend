@@ -24,7 +24,18 @@ public class Se100backendApplication {
 			}
 		});
 
+		// LocalDateTime trong app và LOCALTIMESTAMP trong trigger DB phải cùng múi giờ (xem app.time-zone)
+		java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone(appTimeZone()));
+
 		SpringApplication.run(Se100backendApplication.class, args);
+	}
+
+	static String appTimeZone() {
+		String zone = System.getenv("APP_TIME_ZONE");
+		if (zone == null || zone.isBlank()) {
+			zone = System.getProperty("APP_TIME_ZONE", "Asia/Ho_Chi_Minh");
+		}
+		return zone;
 	}
 
 }

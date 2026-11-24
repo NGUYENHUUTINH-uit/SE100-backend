@@ -3,6 +3,7 @@ package com.se100.se100backend.entity;
 import com.se100.se100backend.enums.AppointmentStatus;
 import jakarta.persistence.*;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
 import lombok.*;
 import lombok.experimental.FieldDefaults;
 
@@ -71,6 +72,16 @@ public class Appointment extends BaseEntity {
     @Enumerated(EnumType.STRING)
     @Column(name = "\"Status\"", nullable = false)
     AppointmentStatus status = AppointmentStatus.PENDING;
+
+    /** Lý do sinh viên nhập khi đặt lịch (không bắt buộc) */
+    @Size(max = 1000)
+    @Column(name = "\"Reason\"", columnDefinition = "text")
+    String reason;
+
+    /** Chép từ suất trống lúc đặt lịch */
+    @Size(max = 255)
+    @Column(name = "\"Location\"")
+    String location;
 
     @Column(name = "\"RescheduleNote\"", columnDefinition = "text")
     String rescheduleNote;

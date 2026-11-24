@@ -29,6 +29,7 @@ public class DatabaseMigrationInitializer implements CommandLineRunner {
         }
         runScript("db/V9__student_roster_full_profile.sql", true);
         runScript("db/V10__surveys_schema_and_seed.sql", false);
+        runScript("db/V11__appointment_reason_location.sql", false);
     }
 
     private void runScript(String location, boolean continueOnError) {
