@@ -64,4 +64,17 @@ public interface SupportRequestRepository extends JpaRepository<SupportRequest, 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT r FROM SupportRequest r WHERE r.requestId = :requestId AND r.deletedAt IS NULL")
     Optional<SupportRequest> findByIdForUpdate(@Param("requestId") Integer requestId);
+
+    @Query("""
+            SELECT r FROM SupportRequest r
+            JOIN FETCH r.student s
+            LEFT JOIN FETCH r.assignedTo c
+            WHERE (r.profile.profileId = :profileId OR (r.profile IS NULL AND s.studentId = :studentId))
+              AND r.deletedAt IS NULL
+            ORDER BY r.createdAt DESC
+            """)
+    List<SupportRequest> findAllByProfileIdOrStudentIdWithDetails(
+            @Param("profileId") Integer profileId,
+            @Param("studentId") Integer studentId
+    );
 }

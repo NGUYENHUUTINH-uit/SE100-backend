@@ -1,0 +1,63 @@
+package com.se100.se100backend.repository;
+
+import com.se100.se100backend.entity.SupportProfile;
+import com.se100.se100backend.enums.ProfileStatus;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+import org.springframework.stereotype.Repository;
+
+import java.util.List;
+import java.util.Optional;
+
+@Repository
+public interface SupportProfileRepository extends JpaRepository<SupportProfile, Integer> {
+
+    @Query("""
+            SELECT DISTINCT p FROM SupportProfile p
+            JOIN FETCH p.student s
+            JOIN FETCH p.assignedCounselor c
+            WHERE p.assignedCounselor.counselorId = :counselorId
+            ORDER BY p.updatedAt DESC
+            """)
+    List<SupportProfile> findAllByCounselorIdWithDetails(@Param("counselorId") Integer counselorId);
+
+    @Query("""
+            SELECT DISTINCT p FROM SupportProfile p
+            JOIN FETCH p.student s
+            JOIN FETCH p.assignedCounselor c
+            WHERE p.assignedCounselor.counselorId = :counselorId AND p.status = :status
+            ORDER BY p.updatedAt DESC
+            """)
+    List<SupportProfile> findAllByCounselorIdAndStatusWithDetails(
+            @Param("counselorId") Integer counselorId,
+            @Param("status") ProfileStatus status
+    );
+
+    @Query("""
+            SELECT p FROM SupportProfile p
+            JOIN FETCH p.student s
+            JOIN FETCH p.assignedCounselor c
+            WHERE p.profileId = :profileId
+            """)
+    Optional<SupportProfile> findByIdWithDetails(@Param("profileId") Integer profileId);
+
+    @Query("""
+            SELECT p FROM SupportProfile p
+            JOIN FETCH p.student s
+            JOIN FETCH p.assignedCounselor c
+            WHERE s.studentId = :studentId AND p.status = :status
+            ORDER BY p.receivedDate DESC
+            """)
+    List<SupportProfile> findByStudentIdAndStatusWithDetails(
+            @Param("studentId") Integer studentId,
+            @Param("status") ProfileStatus status
+    );
+
+    default Optional<SupportProfile> findFirstActiveByStudentId(Integer studentId) {
+        List<SupportProfile> list = findByStudentIdAndStatusWithDetails(studentId, ProfileStatus.IN_PROGRESS);
+        return list.isEmpty() ? Optional.empty() : Optional.of(list.get(0));
+    }
+
+    boolean existsByStudentStudentIdAndStatus(Integer studentId, ProfileStatus status);
+}
