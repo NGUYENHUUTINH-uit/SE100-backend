@@ -66,6 +66,9 @@ public enum ErrorCode {
     CANNOT_CLOSE_WITHOUT_CALL_LOG(5004, "Sự kiện SOS chưa có nhật ký gọi điện thoại cho sinh viên, không thể đóng", HttpStatus.BAD_REQUEST),
     REQUEST_ALREADY_ACKNOWLEDGED(5005, "Yêu cầu hỗ trợ này đã được chuyên viên khác tiếp nhận", HttpStatus.CONFLICT),
     REQUEST_STATUS_INVALID_FOR_ACKNOWLEDGE(5006, "Yêu cầu hỗ trợ không ở trạng thái chờ tiếp nhận", HttpStatus.BAD_REQUEST),
+    PROFILE_NOT_FOUND(5007, "Không tìm thấy hồ sơ hỗ trợ", HttpStatus.NOT_FOUND),
+    PROFILE_ACCESS_DENIED(5008, "Bạn không có quyền truy cập hồ sơ hỗ trợ này", HttpStatus.FORBIDDEN),
+    STUDENT_PROFILE_ALREADY_EXISTS(5009, "Sinh viên đã có hồ sơ hỗ trợ đang hoạt động", HttpStatus.CONFLICT),
 
     // Lỗi Khảo sát tâm lý (60xx) - SE1-24, SE1-25, SE1-26
     SURVEY_NOT_FOUND(6001, "Không tìm thấy bộ khảo sát", HttpStatus.NOT_FOUND),

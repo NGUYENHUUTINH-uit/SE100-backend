@@ -14,6 +14,13 @@ import java.util.List;
 @Repository
 public interface AppointmentRepository extends JpaRepository<Appointment, Integer> {
 
+    @Query("""
+            SELECT a FROM Appointment a
+            WHERE a.profile.profileId = :profileId
+            ORDER BY a.startTime DESC
+            """)
+    List<Appointment> findAllByProfileIdOrderByStartTimeDesc(@Param("profileId") Integer profileId);
+
     /** Lịch hẹn hiệu lực đang chiếm giờ: cùng điều kiện với ex_appt_student_overlap (BR-02) */
     List<AppointmentStatus> ACTIVE_STATUSES = List.of(AppointmentStatus.PENDING, AppointmentStatus.CONFIRMED);
 
