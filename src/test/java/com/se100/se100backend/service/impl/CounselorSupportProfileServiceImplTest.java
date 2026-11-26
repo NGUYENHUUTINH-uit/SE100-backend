@@ -227,7 +227,7 @@ class CounselorSupportProfileServiceImplTest {
     }
 
     @Test
-    void createProfile_success_savesProfileAndAssignment() {
+    void createProfile_success_savesProfile() {
         when(counselorRepository.findById(101)).thenReturn(Optional.of(counselor));
         when(studentRepository.findById(201)).thenReturn(Optional.of(student));
         when(supportProfileRepository.existsByStudentStudentIdAndStatus(201, ProfileStatus.IN_PROGRESS)).thenReturn(false);
@@ -261,7 +261,6 @@ class CounselorSupportProfileServiceImplTest {
 
         assertThat(resp.getProfileId()).isEqualTo(601);
         assertThat(req.getProfile()).isEqualTo(created);
-        verify(profileAssignmentRepository).save(any(ProfileAssignment.class));
         verify(systemLogService).log(eq(counselorUser), eq("CREATE_SUPPORT_PROFILE"), eq("SupportProfile"), eq(601), eq(LogResult.SUCCESS), any());
     }
 

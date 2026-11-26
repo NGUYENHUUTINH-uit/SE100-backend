@@ -130,16 +130,6 @@ public class CounselorSupportProfileServiceImpl implements CounselorSupportProfi
 
         SupportProfile saved = supportProfileRepository.save(profile);
 
-        // Ghi lại lịch sử phân công ban đầu
-        ProfileAssignment assignment = ProfileAssignment.builder()
-                .profile(saved)
-                .fromCounselor(null)
-                .toCounselor(counselor)
-                .assignedBy(counselorUser)
-                .assignedAt(LocalDateTime.now())
-                .build();
-        profileAssignmentRepository.save(assignment);
-
         // Nếu có yêu cầu liên kết
         if (request.getLinkRequestId() != null) {
             supportRequestRepository.findById(request.getLinkRequestId()).ifPresent(req -> {
