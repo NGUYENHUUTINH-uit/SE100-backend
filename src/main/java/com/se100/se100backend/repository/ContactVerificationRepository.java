@@ -30,10 +30,10 @@ public interface ContactVerificationRepository extends JpaRepository<ContactVeri
                                               @Param("invitedAfter") LocalDateTime invitedAfter);
 
     /** Vô hiệu các mã còn hạn của lời mời (khi tạo mã mới hoặc thu hồi lời mời) */
-    @Modifying(flushAutomatically = true)
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query("""
-            UPDATE ContactVerification v SET v.expiresAt = :now
-            WHERE v.contact.contactId = :contactId AND v.verifiedAt IS NULL AND v.expiresAt > :now
+            DELETE FROM ContactVerification v
+            WHERE v.contact.contactId = :contactId AND v.verifiedAt IS NULL
             """)
     int expireActiveCodes(@Param("contactId") Integer contactId, @Param("now") LocalDateTime now);
 }
