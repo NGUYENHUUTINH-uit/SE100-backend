@@ -2,6 +2,7 @@ package com.se100.se100backend.entity;
 
 import jakarta.persistence.*;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
 import lombok.*;
 import lombok.experimental.FieldDefaults;
 
@@ -44,6 +45,11 @@ public class CounselorAvailability extends BaseEntity {
     @NotNull
     @Column(name = "\"EndTime\"", nullable = false)
     LocalDateTime endTime;
+
+    /** Địa điểm tham vấn, ví dụ "Phòng A1.204" (glossary GL-22) */
+    @Size(max = 255)
+    @Column(name = "\"Location\"")
+    String location;
 
     @Builder.Default
     @OneToMany(mappedBy = "availability")
