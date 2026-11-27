@@ -25,8 +25,18 @@ public class SosResponse {
     LocalDateTime createdAt;
     String primaryContactName;
     String primaryContactPhone;
+    Boolean contactResponded;
 
     public static SosResponse from(SupportRequest request, String primaryContactName, String primaryContactPhone) {
+        return from(request, primaryContactName, primaryContactPhone, false);
+    }
+
+    public static SosResponse from(
+            SupportRequest request,
+            String primaryContactName,
+            String primaryContactPhone,
+            boolean contactResponded
+    ) {
         return SosResponse.builder()
                 .requestId(request.getRequestId())
                 .requestCode(request.getRequestCode())
@@ -38,6 +48,7 @@ public class SosResponse {
                 .createdAt(request.getCreatedAt())
                 .primaryContactName(primaryContactName)
                 .primaryContactPhone(primaryContactPhone)
+                .contactResponded(contactResponded)
                 .build();
     }
 }

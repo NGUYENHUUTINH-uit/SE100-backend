@@ -9,6 +9,8 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.List;
+
 @Service
 @RequiredArgsConstructor
 public class DeviceTokenServiceImpl implements DeviceTokenService {
@@ -29,5 +31,17 @@ public class DeviceTokenServiceImpl implements DeviceTokenService {
     @Transactional
     public void unregister(Integer userId, String fcmToken) {
         deviceTokenRepository.deleteByFcmTokenAndUserId(fcmToken, userId);
+    }
+
+    @Override
+    @Transactional
+    public void deleteInvalidToken(String fcmToken) {
+        deviceTokenRepository.deleteByFcmToken(fcmToken);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<DeviceToken> findByUserId(Integer userId) {
+        return deviceTokenRepository.findByUserUserId(userId);
     }
 }

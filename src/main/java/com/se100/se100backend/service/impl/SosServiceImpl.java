@@ -14,6 +14,7 @@ import com.se100.se100backend.enums.RequestStatus;
 import com.se100.se100backend.event.SosAlertTriggeredEvent;
 import com.se100.se100backend.exception.AppException;
 import com.se100.se100backend.exception.ErrorCode;
+import com.se100.se100backend.repository.EmergencyAlertRepository;
 import com.se100.se100backend.repository.EmergencyContactRepository;
 import com.se100.se100backend.repository.RequestUpdateRepository;
 import com.se100.se100backend.repository.StudentRepository;
@@ -42,6 +43,7 @@ public class SosServiceImpl implements SosService {
     private final SupportRequestRepository supportRequestRepository;
     private final StudentRepository studentRepository;
     private final EmergencyContactRepository emergencyContactRepository;
+    private final EmergencyAlertRepository emergencyAlertRepository;
     private final RequestUpdateRepository requestUpdateRepository;
     private final SystemLogService systemLogService;
     private final ApplicationEventPublisher eventPublisher;
@@ -218,8 +220,10 @@ public class SosServiceImpl implements SosService {
 
         String contactName = primaryContact != null ? primaryContact.getFullName() : null;
         String contactPhone = primaryContact != null ? primaryContact.getPhoneNumber() : null;
+        boolean contactResponded = emergencyAlertRepository != null
+                && emergencyAlertRepository.existsByRequestRequestIdAndCanHelpIsNotNullAndDeletedAtIsNull(request.getRequestId());
 
-        return SosResponse.from(request, contactName, contactPhone);
+        return SosResponse.from(request, contactName, contactPhone, contactResponded);
     }
 
     private String generateSosRequestCode() {
