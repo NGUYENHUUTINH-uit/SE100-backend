@@ -70,6 +70,9 @@ app:
     code-ttl-minutes: ${CONTACT_INVITATION_CODE_TTL_MINUTES:15}
     # Nhập sai quá số lần này thì mã bị hủy
     max-attempts: ${CONTACT_INVITATION_MAX_ATTEMPTS:5}
+  firebase:
+    # Đường dẫn tuyệt đối tới file service account JSON nằm NGOÀI repo (SE1-72)
+    credentials-path: ${FIREBASE_CREDENTIALS_PATH:}
 
 # Cấu hình Swagger OpenAPI
 springdoc:

@@ -9,9 +9,15 @@ import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
 import java.time.LocalDateTime;
+import java.util.Optional;
 
 @Repository
 public interface EmergencyAlertRepository extends JpaRepository<EmergencyAlert, Integer> {
+
+    Optional<EmergencyAlert> findByRequestRequestIdAndContactContactIdAndDeletedAtIsNull(
+            Integer requestId,
+            Integer contactId
+    );
 
     /**
      * FR-09 / US07: sinh viên thu hồi quyền thì hủy mọi cảnh báo CHƯA gửi tới người liên hệ đó.
