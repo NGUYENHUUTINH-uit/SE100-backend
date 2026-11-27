@@ -12,6 +12,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
+import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.TimeUnit;
 
@@ -30,41 +31,57 @@ public class FcmPushServiceImpl implements FcmPushService {
 
     @Override
     public PushResult sendSosAlert(String fcmToken, Integer alertId) {
+        return sendNotification(
+                fcmToken,
+                new PushPayload(
+                        GENERIC_TITLE,
+                        GENERIC_BODY,
+                        Map.of("type", "SOS_ALERT", "alertId", String.valueOf(alertId)),
+                        CHANNEL_ID,
+                        SOS_TTL_MILLIS,
+                        true
+                )
+        );
+    }
+
+    @Override
+    public PushResult sendNotification(String fcmToken, PushPayload payload) {
         if (firebaseMessaging.isEmpty()) {
             return PushResult.notConfigured("FIREBASE_NOT_CONFIGURED");
         }
 
-        Message message = Message.builder()
+        Message.Builder builder = Message.builder()
                 .setToken(fcmToken)
                 .setNotification(Notification.builder()
-                        .setTitle(GENERIC_TITLE)
-                        .setBody(GENERIC_BODY)
+                        .setTitle(payload.title())
+                        .setBody(payload.body())
                         .build())
-                .putData("type", "SOS_ALERT")
-                .putData("alertId", String.valueOf(alertId))
                 .setAndroidConfig(AndroidConfig.builder()
-                        .setPriority(AndroidConfig.Priority.HIGH)
-                        .setTtl(SOS_TTL_MILLIS)
+                        .setPriority(payload.highPriority() ? AndroidConfig.Priority.HIGH : AndroidConfig.Priority.NORMAL)
+                        .setTtl(payload.ttlMillis())
                         .setNotification(AndroidNotification.builder()
-                                .setChannelId(CHANNEL_ID)
+                                .setChannelId(payload.channelId())
                                 .build())
-                        .build())
-                .build();
+                        .build());
+
+        if (payload.data() != null && !payload.data().isEmpty()) {
+            builder.putAllData(payload.data());
+        }
 
         try {
-            firebaseMessaging.get().send(message);
+            firebaseMessaging.get().send(builder.build());
             return PushResult.sent();
         } catch (FirebaseMessagingException ex) {
             MessagingErrorCode code = ex.getMessagingErrorCode();
             String codeName = code != null ? code.name() : "FCM_ERROR";
             if (code == MessagingErrorCode.UNREGISTERED || code == MessagingErrorCode.INVALID_ARGUMENT) {
-                log.warn("[FCM] Token không còn hợp lệ cho alertId={}, errorCode={}", alertId, codeName);
+                log.warn("[FCM] Token không còn hợp lệ, errorCode={}", codeName);
                 return PushResult.invalidToken(codeName);
             }
-            log.warn("[FCM] Gửi thông báo thất bại cho alertId={}, errorCode={}", alertId, codeName);
+            log.warn("[FCM] Gửi thông báo thất bại, errorCode={}", codeName);
             return PushResult.failed(codeName);
         } catch (Exception ex) {
-            log.warn("[FCM] Lỗi không mong muốn khi gửi cho alertId={}: {}", alertId, ex.getMessage());
+            log.warn("[FCM] Lỗi không mong muốn khi gửi FCM: {}", ex.getMessage());
             return PushResult.failed("FCM_UNEXPECTED_ERROR");
         }
     }

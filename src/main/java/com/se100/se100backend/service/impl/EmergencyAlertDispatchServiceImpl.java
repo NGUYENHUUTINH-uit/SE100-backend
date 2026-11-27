@@ -27,12 +27,16 @@ public class EmergencyAlertDispatchServiceImpl implements EmergencyAlertDispatch
 
     private static final String TARGET_ALERTS = "Emergency_Alerts";
     private static final int ALERT_TTL_MINUTES = 15;
+    private static final long STUDENT_UPDATE_TTL_MILLIS = 10 * 60 * 1000L;
+    private static final String STUDENT_UPDATE_TITLE = "Cập nhật yêu cầu khẩn cấp";
+    private static final String STUDENT_UPDATE_BODY = "Trạng thái hỗ trợ từ người liên hệ của bạn vừa được cập nhật. Mở ứng dụng để xem chi tiết.";
 
     private final SupportRequestRepository supportRequestRepository;
     private final StudentConsentRepository studentConsentRepository;
     private final EmergencyContactRepository emergencyContactRepository;
     private final EmergencyAlertRepository emergencyAlertRepository;
     private final NotificationRepository notificationRepository;
+    private final UserRepository userRepository;
     private final SharingPermissionService sharingPermissionService;
     private final DeviceTokenService deviceTokenService;
     private final FcmPushService fcmPushService;
@@ -45,6 +49,7 @@ public class EmergencyAlertDispatchServiceImpl implements EmergencyAlertDispatch
             EmergencyContactRepository emergencyContactRepository,
             EmergencyAlertRepository emergencyAlertRepository,
             NotificationRepository notificationRepository,
+            UserRepository userRepository,
             SharingPermissionService sharingPermissionService,
             DeviceTokenService deviceTokenService,
             FcmPushService fcmPushService,
@@ -56,6 +61,7 @@ public class EmergencyAlertDispatchServiceImpl implements EmergencyAlertDispatch
         this.emergencyContactRepository = emergencyContactRepository;
         this.emergencyAlertRepository = emergencyAlertRepository;
         this.notificationRepository = notificationRepository;
+        this.userRepository = userRepository;
         this.sharingPermissionService = sharingPermissionService;
         this.deviceTokenService = deviceTokenService;
         this.fcmPushService = fcmPushService;
@@ -82,6 +88,71 @@ public class EmergencyAlertDispatchServiceImpl implements EmergencyAlertDispatch
             }
         } catch (Exception ex) {
             log.warn("[SOS Dispatch] Lỗi khi xử lý gửi cảnh báo cho requestId={}: {}", requestId, ex.getMessage());
+        }
+    }
+
+    @Override
+    @Async
+    public void notifyStudentOnContactResponseAsync(Integer alertId, Integer requestId, Integer studentUserId) {
+        try {
+            List<String> tokens = txTemplate.execute(status ->
+                    deviceTokenService.findByUserId(studentUserId).stream()
+                            .map(DeviceToken::getFcmToken)
+                            .toList()
+            );
+            if (tokens == null || tokens.isEmpty()) {
+                return;
+            }
+
+            FcmPushService.PushPayload payload = new FcmPushService.PushPayload(
+                    STUDENT_UPDATE_TITLE,
+                    STUDENT_UPDATE_BODY,
+                    java.util.Map.of("type", "SOS_STATUS_UPDATE", "requestId", String.valueOf(requestId)),
+                    FcmPushServiceImpl.CHANNEL_ID,
+                    STUDENT_UPDATE_TTL_MILLIS,
+                    true
+            );
+
+            boolean anySent = false;
+            String lastError = null;
+            List<String> invalidTokens = new ArrayList<>();
+            for (String token : tokens) {
+                FcmPushService.PushResult res = fcmPushService.sendNotification(token, payload);
+                switch (res.status()) {
+                    case SENT -> anySent = true;
+                    case INVALID_TOKEN -> {
+                        invalidTokens.add(token);
+                        lastError = res.errorCode();
+                    }
+                    case NOT_CONFIGURED, FAILED -> lastError = res.errorCode();
+                }
+            }
+
+            final boolean finalSent = anySent;
+            final String finalError = lastError;
+            txTemplate.executeWithoutResult(status -> {
+                for (String invalid : invalidTokens) {
+                    deviceTokenService.deleteInvalidToken(invalid);
+                    systemLogService.log(null, "FCM_TOKEN_PRUNED", "Device_Tokens", studentUserId,
+                            LogResult.SUCCESS, "Gỡ token không hợp lệ của sinh viên do FCM báo lỗi");
+                }
+                User studentUser = userRepository.getReferenceById(studentUserId);
+                SupportRequest req = supportRequestRepository.getReferenceById(requestId);
+                EmergencyAlert alert = emergencyAlertRepository.getReferenceById(alertId);
+                LocalDateTime now = LocalDateTime.now();
+                notificationRepository.save(Notification.builder()
+                        .recipientUser(studentUser)
+                        .request(req)
+                        .alert(alert)
+                        .type(NotificationType.CONTACT_ALERT)
+                        .status(finalSent ? NotificationStatus.SENT : NotificationStatus.FAILED)
+                        .errorCode(finalSent ? null : (finalError != null ? finalError : "FCM_FAILED"))
+                        .sentAt(finalSent ? now : null)
+                        .build());
+            });
+        } catch (Exception ex) {
+            log.warn("[SOS Dispatch] Lỗi khi thông báo phản hồi người liên hệ tới studentUserId={}: {}",
+                    studentUserId, ex.getMessage());
         }
     }
 

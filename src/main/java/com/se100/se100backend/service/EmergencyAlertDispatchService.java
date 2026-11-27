@@ -7,4 +7,9 @@ public interface EmergencyAlertDispatchService {
      * Truyền ID thuần, không truyền JPA entity qua ranh giới async.
      */
     void dispatchForSosAsync(Integer requestId, Integer studentId);
+
+    /**
+     * Gửi thông báo FCM chung chung tới sinh viên khi người liên hệ phản hồi (CAN_HELP / CANNOT_HELP).
+     */
+    void notifyStudentOnContactResponseAsync(Integer alertId, Integer requestId, Integer studentUserId);
 }

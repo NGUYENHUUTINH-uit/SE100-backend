@@ -37,6 +37,8 @@ class EmergencyAlertDispatchServiceImplTest {
     @Mock
     private NotificationRepository notificationRepository;
     @Mock
+    private UserRepository userRepository;
+    @Mock
     private SharingPermissionService sharingPermissionService;
     @Mock
     private DeviceTokenService deviceTokenService;
@@ -64,6 +66,7 @@ class EmergencyAlertDispatchServiceImplTest {
                 emergencyContactRepository,
                 emergencyAlertRepository,
                 notificationRepository,
+                userRepository,
                 sharingPermissionService,
                 deviceTokenService,
                 fcmPushService,

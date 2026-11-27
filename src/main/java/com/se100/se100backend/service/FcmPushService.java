@@ -1,5 +1,7 @@
 package com.se100.se100backend.service;
 
+import java.util.Map;
+
 public interface FcmPushService {
 
     enum Status {
@@ -8,6 +10,15 @@ public interface FcmPushService {
         NOT_CONFIGURED,
         FAILED
     }
+
+    record PushPayload(
+            String title,
+            String body,
+            Map<String, String> data,
+            String channelId,
+            long ttlMillis,
+            boolean highPriority
+    ) {}
 
     record PushResult(Status status, String errorCode) {
         public static PushResult sent() {
@@ -32,4 +43,9 @@ public interface FcmPushService {
      * Payload tối giản, chỉ chứa alertId và nội dung chung chung, không lộ thông tin nhạy cảm.
      */
     PushResult sendSosAlert(String fcmToken, Integer alertId);
+
+    /**
+     * Gửi thông báo FCM tổng quát với payload, channelId và TTL tùy chỉnh.
+     */
+    PushResult sendNotification(String fcmToken, PushPayload payload);
 }
