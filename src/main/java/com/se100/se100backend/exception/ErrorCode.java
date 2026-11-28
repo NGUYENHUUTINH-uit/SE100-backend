@@ -58,6 +58,8 @@ public enum ErrorCode {
     AVAILABILITY_OVERLAP(4005, "Khung giờ này trùng với lịch làm việc đã có", HttpStatus.CONFLICT),
     AVAILABILITY_NOT_FOUND(4006, "Không tìm thấy suất trống", HttpStatus.NOT_FOUND),
     STUDENT_APPOINTMENT_OVERLAP(4007, "Bạn đã có lịch hẹn khác trùng giờ này", HttpStatus.CONFLICT),
+    APPOINTMENT_STATUS_INVALID(4008, "Trạng thái lịch hẹn không hợp lệ cho thao tác này", HttpStatus.BAD_REQUEST),
+    APPOINTMENT_ACCESS_DENIED(4009, "Bạn không có quyền thao tác trên lịch hẹn này", HttpStatus.FORBIDDEN),
 
     // Lỗi Yêu cầu hỗ trợ & SOS (50xx)
     REQUEST_NOT_FOUND(5001, "Không tìm thấy yêu cầu hỗ trợ hoặc sự kiện SOS", HttpStatus.NOT_FOUND),

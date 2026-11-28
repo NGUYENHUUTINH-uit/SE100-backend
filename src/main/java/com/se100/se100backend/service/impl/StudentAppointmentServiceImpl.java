@@ -3,9 +3,12 @@ package com.se100.se100backend.service.impl;
 import com.se100.se100backend.dto.appointment.AppointmentResponse;
 import com.se100.se100backend.dto.appointment.AvailableSlotResponse;
 import com.se100.se100backend.dto.appointment.BookAppointmentRequest;
+import com.se100.se100backend.dto.appointment.CancelAppointmentRequest;
+import com.se100.se100backend.dto.appointment.RescheduleAppointmentRequest;
 import com.se100.se100backend.entity.Appointment;
 import com.se100.se100backend.entity.CounselorAvailability;
 import com.se100.se100backend.entity.User;
+import com.se100.se100backend.enums.AppointmentStatus;
 import com.se100.se100backend.enums.LogResult;
 import com.se100.se100backend.enums.UserStatus;
 import com.se100.se100backend.exception.AppException;
@@ -30,6 +33,8 @@ import java.util.List;
 public class StudentAppointmentServiceImpl implements StudentAppointmentService {
 
     static final String ACTION_BOOK = "STUDENT_BOOK_APPOINTMENT";
+    static final String ACTION_CANCEL = "STUDENT_CANCEL_APPOINTMENT";
+    static final String ACTION_RESCHEDULE = "STUDENT_RESCHEDULE_APPOINTMENT";
     private static final Duration DEFAULT_RANGE = Duration.ofDays(14);
     private static final Duration MAX_RANGE = Duration.ofDays(31);
 
@@ -109,6 +114,68 @@ public class StudentAppointmentServiceImpl implements StudentAppointmentService 
         return appointments.stream().map(StudentAppointmentServiceImpl::toResponse).toList();
     }
 
+    @Override
+    @Transactional
+    public AppointmentResponse cancel(User student, Integer appointmentId, CancelAppointmentRequest request) {
+        Appointment appointment = appointmentRepository.findById(appointmentId)
+                .filter(a -> a.getDeletedAt() == null)
+                .orElseThrow(() -> new AppException(ErrorCode.APPOINTMENT_NOT_FOUND));
+
+        if (!appointment.getStudent().getStudentId().equals(student.getUserId())) {
+            throw new AppException(ErrorCode.APPOINTMENT_ACCESS_DENIED);
+        }
+
+        if (!appointment.getStartTime().isAfter(LocalDateTime.now())) {
+            throw new AppException(ErrorCode.CANNOT_CANCEL_PAST_APPOINTMENT);
+        }
+
+        if (appointment.getStatus() == AppointmentStatus.CANCELLED) {
+            throw new AppException(ErrorCode.APPOINTMENT_STATUS_INVALID, "Lịch hẹn này đã bị hủy trước đó");
+        }
+        if (appointment.getStatus() == AppointmentStatus.COMPLETED) {
+            throw new AppException(ErrorCode.APPOINTMENT_STATUS_INVALID, "Không thể hủy lịch hẹn đã hoàn thành");
+        }
+        if (appointment.getStatus() == AppointmentStatus.NO_SHOW) {
+            throw new AppException(ErrorCode.APPOINTMENT_STATUS_INVALID, "Không thể hủy lịch hẹn đã đánh dấu vắng mặt");
+        }
+
+        appointment.setStatus(AppointmentStatus.CANCELLED);
+        appointment.setCancelledReason(request.getReason().trim());
+        appointment.setCancelledBy(student);
+        appointment.setCancelledAt(LocalDateTime.now());
+
+        appointmentRepository.save(appointment);
+        systemLogService.log(student, ACTION_CANCEL, "Appointments", appointment.getAppointmentId(), LogResult.SUCCESS, request.getReason().trim());
+        return toResponse(appointment);
+    }
+
+    @Override
+    @Transactional
+    public AppointmentResponse requestReschedule(User student, Integer appointmentId, RescheduleAppointmentRequest request) {
+        Appointment appointment = appointmentRepository.findById(appointmentId)
+                .filter(a -> a.getDeletedAt() == null)
+                .orElseThrow(() -> new AppException(ErrorCode.APPOINTMENT_NOT_FOUND));
+
+        if (!appointment.getStudent().getStudentId().equals(student.getUserId())) {
+            throw new AppException(ErrorCode.APPOINTMENT_ACCESS_DENIED);
+        }
+
+        if (!appointment.getStartTime().isAfter(LocalDateTime.now())) {
+            throw new AppException(ErrorCode.CANNOT_CANCEL_PAST_APPOINTMENT, "Không thể đề nghị đổi lịch cho cuộc hẹn đã qua giờ");
+        }
+
+        if (appointment.getStatus() != AppointmentStatus.PENDING && appointment.getStatus() != AppointmentStatus.CONFIRMED) {
+            throw new AppException(ErrorCode.APPOINTMENT_STATUS_INVALID, "Chỉ có thể đề nghị đổi lịch cho cuộc hẹn đang chờ hoặc đã xác nhận");
+        }
+
+        appointment.setStatus(AppointmentStatus.RESCHEDULE_REQUESTED);
+        appointment.setRescheduleNote(request.getRescheduleNote().trim());
+
+        appointmentRepository.save(appointment);
+        systemLogService.log(student, ACTION_RESCHEDULE, "Appointments", appointment.getAppointmentId(), LogResult.SUCCESS, request.getRescheduleNote().trim());
+        return toResponse(appointment);
+    }
+
     /** Lỗi ràng buộc DB khi hai yêu cầu đặt lịch chạy đồng thời -> mã lỗi nghiệp vụ */
     static AppException translate(DataIntegrityViolationException ex) {
         String cause = String.valueOf(ex.getMostSpecificCause().getMessage());
@@ -134,6 +201,10 @@ public class StudentAppointmentServiceImpl implements StudentAppointmentService 
                 .endTime(appointment.getEndTime())
                 .location(appointment.getLocation())
                 .reason(appointment.getReason())
+                .rescheduleNote(appointment.getRescheduleNote())
+                .cancelledReason(appointment.getCancelledReason())
+                .confirmedAt(appointment.getConfirmedAt())
+                .cancelledAt(appointment.getCancelledAt())
                 .createdAt(appointment.getCreatedAt())
                 .build();
     }

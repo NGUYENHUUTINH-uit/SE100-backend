@@ -2,6 +2,8 @@ package com.se100.se100backend.service.impl;
 
 import com.se100.se100backend.dto.appointment.AppointmentResponse;
 import com.se100.se100backend.dto.appointment.BookAppointmentRequest;
+import com.se100.se100backend.dto.appointment.CancelAppointmentRequest;
+import com.se100.se100backend.dto.appointment.RescheduleAppointmentRequest;
 import com.se100.se100backend.entity.*;
 import com.se100.se100backend.enums.AppointmentStatus;
 import com.se100.se100backend.enums.LogResult;
@@ -59,6 +61,7 @@ class StudentAppointmentServiceImplTest {
             ap.setAppointmentId(42);
             return ap;
         });
+        when(appointmentRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
     }
 
     private BookAppointmentRequest request() {
@@ -126,7 +129,6 @@ class StudentAppointmentServiceImplTest {
         doThrow(dbError("duplicate key value violates unique constraint \"uq_appt_active_slot\"")).when(appointmentRepository).saveAndFlush(any());
         assertError(() -> service.book(student, request()), ErrorCode.SLOT_ALREADY_BOOKED);
 
-        // Thông báo thật Neon trả về khi hai sinh viên đặt cùng một suất (đã kiểm tra trên DB)
         reset(appointmentRepository);
         doThrow(dbError("ERROR: conflicting key value violates exclusion constraint \"ex_appt_counselor_overlap\""))
                 .when(appointmentRepository).saveAndFlush(any());
@@ -163,5 +165,126 @@ class StudentAppointmentServiceImplTest {
 
         LocalDateTime from = LocalDateTime.now();
         assertError(() -> service.findAvailableSlots(null, from, from.plusDays(40)), ErrorCode.INVALID_REQUEST);
+    }
+
+    // =========================================================================
+    // TESTS FOR CANCEL & RESCHEDULE (SE1-31)
+    // =========================================================================
+
+    private Appointment createTestAppointment(int studentId, AppointmentStatus status, LocalDateTime startTime) {
+        Student st = Student.builder().studentId(studentId).build();
+        User counselorUser = User.builder().userId(7).role(UserRole.COUNSELOR).status(UserStatus.ACTIVE).build();
+        Counselor counselor = Counselor.builder().counselorId(7).user(counselorUser).fullName("ThS. Trần Minh Tâm").build();
+        return Appointment.builder()
+                .appointmentId(42)
+                .student(st)
+                .counselor(counselor)
+                .availability(slot)
+                .status(status)
+                .startTime(startTime)
+                .endTime(startTime.plusMinutes(50))
+                .location("Phòng A1.204")
+                .reason("Khó khăn ban đầu")
+                .build();
+    }
+
+    @Test
+    void cancel_updatesStatusToCancelledAndLogsSuccess() {
+        Appointment ap = createTestAppointment(10, AppointmentStatus.CONFIRMED, LocalDateTime.now().plusDays(2));
+        when(appointmentRepository.findById(42)).thenReturn(Optional.of(ap));
+
+        CancelAppointmentRequest req = CancelAppointmentRequest.builder().reason("  Em bận lịch thi học phần  ").build();
+        AppointmentResponse resp = service.cancel(student, 42, req);
+
+        assertThat(ap.getStatus()).isEqualTo(AppointmentStatus.CANCELLED);
+        assertThat(ap.getCancelledReason()).isEqualTo("Em bận lịch thi học phần");
+        assertThat(ap.getCancelledBy()).isEqualTo(student);
+        assertThat(ap.getCancelledAt()).isNotNull();
+        assertThat(resp.getStatus()).isEqualTo(AppointmentStatus.CANCELLED);
+        assertThat(resp.getCancelledReason()).isEqualTo("Em bận lịch thi học phần");
+
+        verify(appointmentRepository).save(ap);
+        verify(systemLogService).log(student, StudentAppointmentServiceImpl.ACTION_CANCEL, "Appointments", 42, LogResult.SUCCESS, "Em bận lịch thi học phần");
+    }
+
+    @Test
+    void cancel_rejectsNotFoundOrNonOwner() {
+        when(appointmentRepository.findById(99)).thenReturn(Optional.empty());
+        assertError(() -> service.cancel(student, 99, CancelAppointmentRequest.builder().reason("Hủy").build()),
+                ErrorCode.APPOINTMENT_NOT_FOUND);
+
+        Appointment apOther = createTestAppointment(99, AppointmentStatus.CONFIRMED, LocalDateTime.now().plusDays(2));
+        when(appointmentRepository.findById(42)).thenReturn(Optional.of(apOther));
+        assertError(() -> service.cancel(student, 42, CancelAppointmentRequest.builder().reason("Hủy").build()),
+                ErrorCode.APPOINTMENT_ACCESS_DENIED);
+    }
+
+    @Test
+    void cancel_rejectsPastAppointment() {
+        Appointment apPast = createTestAppointment(10, AppointmentStatus.CONFIRMED, LocalDateTime.now().minusHours(1));
+        when(appointmentRepository.findById(42)).thenReturn(Optional.of(apPast));
+        assertError(() -> service.cancel(student, 42, CancelAppointmentRequest.builder().reason("Hủy").build()),
+                ErrorCode.CANNOT_CANCEL_PAST_APPOINTMENT);
+    }
+
+    @Test
+    void cancel_rejectsInvalidStatus() {
+        Appointment apCancelled = createTestAppointment(10, AppointmentStatus.CANCELLED, LocalDateTime.now().plusDays(1));
+        when(appointmentRepository.findById(42)).thenReturn(Optional.of(apCancelled));
+        assertError(() -> service.cancel(student, 42, CancelAppointmentRequest.builder().reason("Hủy").build()),
+                ErrorCode.APPOINTMENT_STATUS_INVALID);
+
+        Appointment apCompleted = createTestAppointment(10, AppointmentStatus.COMPLETED, LocalDateTime.now().plusDays(1));
+        when(appointmentRepository.findById(42)).thenReturn(Optional.of(apCompleted));
+        assertError(() -> service.cancel(student, 42, CancelAppointmentRequest.builder().reason("Hủy").build()),
+                ErrorCode.APPOINTMENT_STATUS_INVALID);
+
+        Appointment apNoShow = createTestAppointment(10, AppointmentStatus.NO_SHOW, LocalDateTime.now().plusDays(1));
+        when(appointmentRepository.findById(42)).thenReturn(Optional.of(apNoShow));
+        assertError(() -> service.cancel(student, 42, CancelAppointmentRequest.builder().reason("Hủy").build()),
+                ErrorCode.APPOINTMENT_STATUS_INVALID);
+    }
+
+    @Test
+    void requestReschedule_updatesStatusToRescheduleRequested() {
+        Appointment ap = createTestAppointment(10, AppointmentStatus.PENDING, LocalDateTime.now().plusDays(2));
+        when(appointmentRepository.findById(42)).thenReturn(Optional.of(ap));
+
+        RescheduleAppointmentRequest req = RescheduleAppointmentRequest.builder().rescheduleNote("  Xin đổi sang thứ 5  ").build();
+        AppointmentResponse resp = service.requestReschedule(student, 42, req);
+
+        assertThat(ap.getStatus()).isEqualTo(AppointmentStatus.RESCHEDULE_REQUESTED);
+        assertThat(ap.getRescheduleNote()).isEqualTo("Xin đổi sang thứ 5");
+        assertThat(resp.getStatus()).isEqualTo(AppointmentStatus.RESCHEDULE_REQUESTED);
+        assertThat(resp.getRescheduleNote()).isEqualTo("Xin đổi sang thứ 5");
+
+        verify(appointmentRepository).save(ap);
+        verify(systemLogService).log(student, StudentAppointmentServiceImpl.ACTION_RESCHEDULE, "Appointments", 42, LogResult.SUCCESS, "Xin đổi sang thứ 5");
+    }
+
+    @Test
+    void requestReschedule_rejectsNonPendingOrConfirmed() {
+        Appointment apRescheduled = createTestAppointment(10, AppointmentStatus.RESCHEDULE_REQUESTED, LocalDateTime.now().plusDays(1));
+        when(appointmentRepository.findById(42)).thenReturn(Optional.of(apRescheduled));
+        assertError(() -> service.requestReschedule(student, 42, RescheduleAppointmentRequest.builder().rescheduleNote("Đổi").build()),
+                ErrorCode.APPOINTMENT_STATUS_INVALID);
+
+        Appointment apCancelled = createTestAppointment(10, AppointmentStatus.CANCELLED, LocalDateTime.now().plusDays(1));
+        when(appointmentRepository.findById(42)).thenReturn(Optional.of(apCancelled));
+        assertError(() -> service.requestReschedule(student, 42, RescheduleAppointmentRequest.builder().rescheduleNote("Đổi").build()),
+                ErrorCode.APPOINTMENT_STATUS_INVALID);
+    }
+
+    @Test
+    void requestReschedule_rejectsPastOrNonOwner() {
+        Appointment apPast = createTestAppointment(10, AppointmentStatus.CONFIRMED, LocalDateTime.now().minusHours(1));
+        when(appointmentRepository.findById(42)).thenReturn(Optional.of(apPast));
+        assertError(() -> service.requestReschedule(student, 42, RescheduleAppointmentRequest.builder().rescheduleNote("Đổi").build()),
+                ErrorCode.CANNOT_CANCEL_PAST_APPOINTMENT);
+
+        Appointment apOther = createTestAppointment(99, AppointmentStatus.CONFIRMED, LocalDateTime.now().plusDays(2));
+        when(appointmentRepository.findById(42)).thenReturn(Optional.of(apOther));
+        assertError(() -> service.requestReschedule(student, 42, RescheduleAppointmentRequest.builder().rescheduleNote("Đổi").build()),
+                ErrorCode.APPOINTMENT_ACCESS_DENIED);
     }
 }
