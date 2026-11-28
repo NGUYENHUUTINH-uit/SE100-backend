@@ -4,6 +4,8 @@ import com.se100.se100backend.dto.ApiResponse;
 import com.se100.se100backend.dto.appointment.AppointmentResponse;
 import com.se100.se100backend.dto.appointment.AvailableSlotResponse;
 import com.se100.se100backend.dto.appointment.BookAppointmentRequest;
+import com.se100.se100backend.dto.appointment.CancelAppointmentRequest;
+import com.se100.se100backend.dto.appointment.RescheduleAppointmentRequest;
 import com.se100.se100backend.entity.User;
 import com.se100.se100backend.service.StudentAppointmentService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -24,7 +26,7 @@ import java.util.List;
 @RequestMapping("/api/v1/students/me/appointments")
 @RequiredArgsConstructor
 @PreAuthorize("hasRole('STUDENT')")
-@Tag(name = "Sinh viên - Lịch hẹn tham vấn", description = "US14: xem lịch trống và đặt lịch tham vấn trực tiếp")
+@Tag(name = "Sinh viên - Lịch hẹn tham vấn", description = "US14, FR-18, FR-21: xem lịch trống, đặt lịch, hủy và đề nghị đổi lịch tham vấn (SE1-30, SE1-31)")
 public class StudentAppointmentController {
 
     private final StudentAppointmentService appointmentService;
@@ -55,5 +57,31 @@ public class StudentAppointmentController {
             @AuthenticationPrincipal User student,
             @RequestParam(defaultValue = "UPCOMING") StudentAppointmentService.Scope scope) {
         return ResponseEntity.ok(ApiResponse.success(appointmentService.listMyAppointments(student, scope)));
+    }
+
+    @Operation(summary = "Hủy lịch hẹn đã đặt (FR-21, SE1-31)")
+    @PutMapping("/{appointmentId}/cancel")
+    public ResponseEntity<ApiResponse<AppointmentResponse>> cancel(
+            @AuthenticationPrincipal User student,
+            @PathVariable Integer appointmentId,
+            @Valid @RequestBody CancelAppointmentRequest request) {
+        return ResponseEntity.ok(ApiResponse.<AppointmentResponse>builder()
+                .code(HttpStatus.OK.value())
+                .message("Đã hủy lịch hẹn thành công")
+                .data(appointmentService.cancel(student, appointmentId, request))
+                .build());
+    }
+
+    @Operation(summary = "Đề nghị đổi lịch hẹn (FR-21, SE1-31)")
+    @PutMapping("/{appointmentId}/reschedule")
+    public ResponseEntity<ApiResponse<AppointmentResponse>> requestReschedule(
+            @AuthenticationPrincipal User student,
+            @PathVariable Integer appointmentId,
+            @Valid @RequestBody RescheduleAppointmentRequest request) {
+        return ResponseEntity.ok(ApiResponse.<AppointmentResponse>builder()
+                .code(HttpStatus.OK.value())
+                .message("Đã gửi đề nghị đổi lịch hẹn tới chuyên viên")
+                .data(appointmentService.requestReschedule(student, appointmentId, request))
+                .build());
     }
 }

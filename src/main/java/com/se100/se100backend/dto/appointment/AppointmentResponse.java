@@ -21,5 +21,9 @@ public class AppointmentResponse {
     LocalDateTime endTime;
     String location;
     String reason;
+    String rescheduleNote;
+    String cancelledReason;
+    LocalDateTime confirmedAt;
+    LocalDateTime cancelledAt;
     LocalDateTime createdAt;
 }

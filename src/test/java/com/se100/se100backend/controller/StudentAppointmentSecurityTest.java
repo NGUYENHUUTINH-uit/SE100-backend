@@ -3,6 +3,7 @@ package com.se100.se100backend.controller;
 import com.se100.se100backend.config.CorsConfig;
 import com.se100.se100backend.dto.appointment.AppointmentResponse;
 import com.se100.se100backend.entity.User;
+import com.se100.se100backend.enums.AppointmentStatus;
 import com.se100.se100backend.enums.UserRole;
 import com.se100.se100backend.enums.UserStatus;
 import com.se100.se100backend.exception.GlobalExceptionHandler;
@@ -34,6 +35,7 @@ import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -97,5 +99,63 @@ class StudentAppointmentSecurityTest {
         mockMvc.perform(get("/api/v1/students/me/appointments/available-slots").param("counselorId", "7").with(as(UserRole.STUDENT)))
                 .andExpect(status().isOk());
         verify(appointmentService).findAvailableSlots(eq(7), any(), any());
+    }
+
+    @Test
+    void studentCanCancel() throws Exception {
+        when(appointmentService.cancel(any(), eq(42), any())).thenReturn(AppointmentResponse.builder()
+                .appointmentId(42).status(AppointmentStatus.CANCELLED).cancelledReason("Bận thi").build());
+
+        mockMvc.perform(put("/api/v1/students/me/appointments/42/cancel").with(as(UserRole.STUDENT))
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"reason\":\"Bận thi\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.appointmentId").value(42))
+                .andExpect(jsonPath("$.data.status").value("CANCELLED"))
+                .andExpect(jsonPath("$.data.cancelledReason").value("Bận thi"));
+    }
+
+    @Test
+    void cancelRequiresReason() throws Exception {
+        mockMvc.perform(put("/api/v1/students/me/appointments/42/cancel").with(as(UserRole.STUDENT))
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"reason\":\"   \"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.data.reason").exists());
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = UserRole.class, names = {"COUNSELOR", "ADMIN", "CONTACT"})
+    void onlyStudentsCanCancel(UserRole role) throws Exception {
+        mockMvc.perform(put("/api/v1/students/me/appointments/42/cancel").with(as(role))
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"reason\":\"Bận thi\"}"))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void studentCanRequestReschedule() throws Exception {
+        when(appointmentService.requestReschedule(any(), eq(42), any())).thenReturn(AppointmentResponse.builder()
+                .appointmentId(42).status(AppointmentStatus.RESCHEDULE_REQUESTED).rescheduleNote("Đổi sang thứ 4").build());
+
+        mockMvc.perform(put("/api/v1/students/me/appointments/42/reschedule").with(as(UserRole.STUDENT))
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"rescheduleNote\":\"Đổi sang thứ 4\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.appointmentId").value(42))
+                .andExpect(jsonPath("$.data.status").value("RESCHEDULE_REQUESTED"))
+                .andExpect(jsonPath("$.data.rescheduleNote").value("Đổi sang thứ 4"));
+    }
+
+    @Test
+    void rescheduleRequiresNote() throws Exception {
+        mockMvc.perform(put("/api/v1/students/me/appointments/42/reschedule").with(as(UserRole.STUDENT))
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"rescheduleNote\":\"\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.data.rescheduleNote").exists());
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = UserRole.class, names = {"COUNSELOR", "ADMIN", "CONTACT"})
+    void onlyStudentsCanRequestReschedule(UserRole role) throws Exception {
+        mockMvc.perform(put("/api/v1/students/me/appointments/42/reschedule").with(as(role))
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"rescheduleNote\":\"Đổi ngày\"}"))
+                .andExpect(status().isForbidden());
     }
 }
