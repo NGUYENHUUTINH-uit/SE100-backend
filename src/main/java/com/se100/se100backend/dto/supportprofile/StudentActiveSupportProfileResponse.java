@@ -1,5 +1,6 @@
 package com.se100.se100backend.dto.supportprofile;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
 import lombok.Builder;
 import lombok.Value;
 
@@ -21,6 +22,7 @@ public class StudentActiveSupportProfileResponse {
     public static class CounselorGuidanceDto {
         String id;
         String sessionTitle;
+        @JsonProperty("isShared")
         boolean isShared;
         String adviceText;
         String nextAppointmentInfo;
