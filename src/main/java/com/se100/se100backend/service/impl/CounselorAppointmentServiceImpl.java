@@ -1,0 +1,226 @@
+package com.se100.se100backend.service.impl;
+
+import com.se100.se100backend.dto.appointment.CounselorAppointmentResponse;
+import com.se100.se100backend.dto.appointment.CounselorAppointmentResponse.CounselorSummaryDto;
+import com.se100.se100backend.dto.appointment.CounselorAppointmentResponse.StudentSummaryDto;
+import com.se100.se100backend.dto.appointment.RejectAppointmentRequest;
+import com.se100.se100backend.entity.Appointment;
+import com.se100.se100backend.entity.CounselingSession;
+import com.se100.se100backend.entity.Counselor;
+import com.se100.se100backend.entity.Student;
+import com.se100.se100backend.entity.User;
+import com.se100.se100backend.enums.AppointmentStatus;
+import com.se100.se100backend.enums.LogResult;
+import com.se100.se100backend.exception.AppException;
+import com.se100.se100backend.exception.ErrorCode;
+import com.se100.se100backend.repository.AppointmentRepository;
+import com.se100.se100backend.repository.CounselorRepository;
+import com.se100.se100backend.service.CounselorAppointmentService;
+import com.se100.se100backend.service.SystemLogService;
+import lombok.RequiredArgsConstructor;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.LocalDateTime;
+import java.util.List;
+
+@Service
+@RequiredArgsConstructor
+public class CounselorAppointmentServiceImpl implements CounselorAppointmentService {
+
+    static final String ACTION_CONFIRM = "COUNSELOR_CONFIRM_APPOINTMENT";
+    static final String ACTION_KEEP = "COUNSELOR_KEEP_APPOINTMENT";
+    static final String ACTION_REJECT = "COUNSELOR_CANCEL_APPOINTMENT";
+    static final String ACTION_NO_SHOW = "COUNSELOR_MARK_NO_SHOW";
+
+    private final AppointmentRepository appointmentRepository;
+    private final CounselorRepository counselorRepository;
+    private final SystemLogService systemLogService;
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<CounselorAppointmentResponse> listMyAppointments(User counselorUser, AppointmentStatus status) {
+        Counselor counselor = requireCounselor(counselorUser);
+        List<Appointment> appointments = status != null
+                ? appointmentRepository.findAllForCounselorByStatus(counselor.getCounselorId(), status)
+                : appointmentRepository.findAllForCounselor(counselor.getCounselorId());
+        return appointments.stream()
+                .map(ap -> toResponse(ap, counselor.getCounselorId()))
+                .toList();
+    }
+
+    @Override
+    @Transactional
+    public CounselorAppointmentResponse confirm(User counselorUser, Integer appointmentId) {
+        Counselor counselor = requireCounselor(counselorUser);
+        Appointment appointment = requireOwnedAppointment(counselor.getCounselorId(), appointmentId);
+
+        if (appointment.getStatus() != AppointmentStatus.PENDING) {
+            throw new AppException(ErrorCode.APPOINTMENT_STATUS_INVALID,
+                    "Chỉ có thể xác nhận lịch hẹn đang ở trạng thái chờ xác nhận");
+        }
+
+        appointment.setStatus(AppointmentStatus.CONFIRMED);
+        appointment.setConfirmedBy(counselor);
+        appointment.setConfirmedAt(LocalDateTime.now());
+
+        Appointment saved = saveWithConstraintTranslation(appointment);
+        systemLogService.log(counselorUser, ACTION_CONFIRM, "Appointments", saved.getAppointmentId(), LogResult.SUCCESS, null);
+        return toResponse(saved, counselor.getCounselorId());
+    }
+
+    @Override
+    @Transactional
+    public CounselorAppointmentResponse keep(User counselorUser, Integer appointmentId) {
+        Counselor counselor = requireCounselor(counselorUser);
+        Appointment appointment = requireOwnedAppointment(counselor.getCounselorId(), appointmentId);
+
+        if (appointment.getStatus() != AppointmentStatus.RESCHEDULE_REQUESTED) {
+            throw new AppException(ErrorCode.APPOINTMENT_STATUS_INVALID,
+                    "Chỉ có thể giữ lịch cũ khi lịch hẹn đang có đề nghị đổi lịch");
+        }
+        if (!appointment.getStartTime().isAfter(LocalDateTime.now())) {
+            throw new AppException(ErrorCode.APPOINTMENT_TIME_INVALID,
+                    "Lịch hẹn này đã qua giờ, không thể giữ lại");
+        }
+
+        appointment.setStatus(AppointmentStatus.CONFIRMED);
+        appointment.setRescheduleNote(null);
+        if (appointment.getConfirmedBy() == null) {
+            appointment.setConfirmedBy(counselor);
+            appointment.setConfirmedAt(LocalDateTime.now());
+        }
+
+        Appointment saved = saveWithConstraintTranslation(appointment);
+        systemLogService.log(counselorUser, ACTION_KEEP, "Appointments", saved.getAppointmentId(), LogResult.SUCCESS, null);
+        return toResponse(saved, counselor.getCounselorId());
+    }
+
+    @Override
+    @Transactional
+    public CounselorAppointmentResponse reject(User counselorUser, Integer appointmentId, RejectAppointmentRequest request) {
+        Counselor counselor = requireCounselor(counselorUser);
+        Appointment appointment = requireOwnedAppointment(counselor.getCounselorId(), appointmentId);
+
+        AppointmentStatus currentStatus = appointment.getStatus();
+        if (currentStatus == AppointmentStatus.CANCELLED
+                || currentStatus == AppointmentStatus.COMPLETED
+                || currentStatus == AppointmentStatus.NO_SHOW) {
+            throw new AppException(ErrorCode.APPOINTMENT_STATUS_INVALID,
+                    "Không thể từ chối hoặc hủy lịch hẹn đã ở trạng thái kết thúc");
+        }
+        if (!appointment.getStartTime().isAfter(LocalDateTime.now())) {
+            throw new AppException(ErrorCode.CANNOT_CANCEL_PAST_APPOINTMENT);
+        }
+
+        String trimmedReason = request.getReason().trim();
+        appointment.setStatus(AppointmentStatus.CANCELLED);
+        appointment.setCancelledReason(trimmedReason);
+        appointment.setCancelledBy(counselorUser);
+        appointment.setCancelledAt(LocalDateTime.now());
+
+        Appointment saved = saveWithConstraintTranslation(appointment);
+        systemLogService.log(counselorUser, ACTION_REJECT, "Appointments", saved.getAppointmentId(), LogResult.SUCCESS, trimmedReason);
+        return toResponse(saved, counselor.getCounselorId());
+    }
+
+    @Override
+    @Transactional
+    public CounselorAppointmentResponse markNoShow(User counselorUser, Integer appointmentId) {
+        Counselor counselor = requireCounselor(counselorUser);
+        Appointment appointment = requireOwnedAppointment(counselor.getCounselorId(), appointmentId);
+
+        if (appointment.getStatus() != AppointmentStatus.CONFIRMED) {
+            throw new AppException(ErrorCode.APPOINTMENT_STATUS_INVALID,
+                    "Chỉ lịch hẹn đã xác nhận mới có thể đánh dấu vắng mặt");
+        }
+        if (LocalDateTime.now().isBefore(appointment.getStartTime())) {
+            throw new AppException(ErrorCode.APPOINTMENT_NOT_STARTED_YET);
+        }
+
+        // BR-09: đánh dấu vắng mặt không tự động tạo sự kiện SOS
+        appointment.setStatus(AppointmentStatus.NO_SHOW);
+
+        Appointment saved = saveWithConstraintTranslation(appointment);
+        systemLogService.log(counselorUser, ACTION_NO_SHOW, "Appointments", saved.getAppointmentId(), LogResult.SUCCESS, null);
+        return toResponse(saved, counselor.getCounselorId());
+    }
+
+    private Counselor requireCounselor(User counselorUser) {
+        return counselorRepository.findById(counselorUser.getUserId())
+                .orElseThrow(() -> new AppException(ErrorCode.COUNSELOR_NOT_FOUND));
+    }
+
+    private Appointment requireOwnedAppointment(Integer counselorId, Integer appointmentId) {
+        Appointment appointment = appointmentRepository.findByIdWithCounselorDetails(appointmentId)
+                .orElseThrow(() -> new AppException(ErrorCode.APPOINTMENT_NOT_FOUND));
+
+        boolean isPrimary = appointment.getCounselor() != null
+                && counselorId.equals(appointment.getCounselor().getCounselorId());
+        boolean isSubstitute = appointment.getSubstituteCounselor() != null
+                && counselorId.equals(appointment.getSubstituteCounselor().getCounselorId());
+
+        if (!isPrimary && !isSubstitute) {
+            throw new AppException(ErrorCode.APPOINTMENT_ACCESS_DENIED);
+        }
+        return appointment;
+    }
+
+    private Appointment saveWithConstraintTranslation(Appointment appointment) {
+        try {
+            return appointmentRepository.saveAndFlush(appointment);
+        } catch (DataIntegrityViolationException ex) {
+            throw StudentAppointmentServiceImpl.translate(ex);
+        }
+    }
+
+    static CounselorAppointmentResponse toResponse(Appointment ap, Integer currentCounselorId) {
+        Student student = ap.getStudent();
+        Counselor counselor = ap.getCounselor();
+        Counselor substitute = ap.getSubstituteCounselor();
+        CounselingSession session = ap.getSession();
+        Integer sessionId = (session != null && session.getDeletedAt() == null) ? session.getSessionId() : null;
+        boolean substituteForMe = substitute != null && currentCounselorId.equals(substitute.getCounselorId());
+
+        return CounselorAppointmentResponse.builder()
+                .appointmentId(ap.getAppointmentId())
+                .status(ap.getStatus())
+                .profileId(ap.getProfile() != null ? ap.getProfile().getProfileId() : null)
+                .availabilityId(ap.getAvailability() != null ? ap.getAvailability().getAvailabilityId() : null)
+                .startTime(ap.getStartTime())
+                .endTime(ap.getEndTime())
+                .location(ap.getLocation())
+                .reason(ap.getReason())
+                .rescheduleNote(ap.getRescheduleNote())
+                .cancelledReason(ap.getCancelledReason())
+                .cancelledAt(ap.getCancelledAt())
+                .confirmedAt(ap.getConfirmedAt())
+                .createdAt(ap.getCreatedAt())
+                .student(student == null ? null : StudentSummaryDto.builder()
+                        .studentId(student.getStudentId())
+                        .studentCode(student.getStudentCode())
+                        .fullName(student.getFullName())
+                        .faculty(student.getFaculty())
+                        .phoneNumber(student.getPhoneNumber())
+                        .isPhoneVerified(student.getIsPhoneVerified())
+                        .build())
+                .counselor(toCounselorSummary(counselor))
+                .substitute(toCounselorSummary(substitute))
+                .substituteForMe(substituteForMe)
+                .cancelledByRole(ap.getCancelledBy() != null ? ap.getCancelledBy().getRole() : null)
+                .sessionId(sessionId)
+                .needsSessionNote(ap.getStatus() == AppointmentStatus.COMPLETED && sessionId == null)
+                .build();
+    }
+
+    static CounselorSummaryDto toCounselorSummary(Counselor counselor) {
+        if (counselor == null) {
+            return null;
+        }
+        return CounselorSummaryDto.builder()
+                .counselorId(counselor.getCounselorId())
+                .fullName(counselor.getFullName())
+                .build();
+    }
+}

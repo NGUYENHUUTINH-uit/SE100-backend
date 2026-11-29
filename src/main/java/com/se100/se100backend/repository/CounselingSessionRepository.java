@@ -7,9 +7,20 @@ import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
 import java.util.List;
+import java.util.Optional;
 
 @Repository
 public interface CounselingSessionRepository extends JpaRepository<CounselingSession, Integer> {
+
+    @Query("""
+            SELECT cs FROM CounselingSession cs
+            JOIN FETCH cs.appointment a
+            JOIN FETCH cs.profile p
+            JOIN FETCH cs.student s
+            JOIN FETCH cs.createdBy cb
+            WHERE a.appointmentId = :appointmentId AND cs.deletedAt IS NULL
+            """)
+    Optional<CounselingSession> findByAppointmentIdWithDetails(@Param("appointmentId") Integer appointmentId);
 
     @Query("""
             SELECT cs FROM CounselingSession cs
