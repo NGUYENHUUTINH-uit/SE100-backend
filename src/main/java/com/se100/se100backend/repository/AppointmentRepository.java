@@ -10,6 +10,7 @@ import org.springframework.stereotype.Repository;
 import java.time.LocalDateTime;
 import java.util.Collection;
 import java.util.List;
+import java.util.Optional;
 
 @Repository
 public interface AppointmentRepository extends JpaRepository<Appointment, Integer> {
@@ -59,4 +60,51 @@ public interface AppointmentRepository extends JpaRepository<Appointment, Intege
     List<Appointment> findPast(@Param("studentId") Integer studentId,
                                @Param("now") LocalDateTime now,
                                @Param("statuses") Collection<AppointmentStatus> statuses);
+
+    /** Danh sách lịch hẹn của chuyên viên (phụ trách chính hoặc dạy thay US17) */
+    @Query("""
+            SELECT DISTINCT a FROM Appointment a
+            JOIN FETCH a.student s
+            JOIN FETCH a.counselor c
+            JOIN FETCH a.availability av
+            LEFT JOIN FETCH a.substituteCounselor sc
+            LEFT JOIN FETCH a.cancelledBy cb
+            LEFT JOIN FETCH a.profile p
+            LEFT JOIN FETCH a.session cs
+            WHERE a.deletedAt IS NULL
+              AND (c.counselorId = :counselorId OR sc.counselorId = :counselorId)
+            ORDER BY a.startTime ASC
+            """)
+    List<Appointment> findAllForCounselor(@Param("counselorId") Integer counselorId);
+
+    /** Danh sách lịch hẹn của chuyên viên lọc theo trạng thái (tách method để tránh null enum JPQL) */
+    @Query("""
+            SELECT DISTINCT a FROM Appointment a
+            JOIN FETCH a.student s
+            JOIN FETCH a.counselor c
+            JOIN FETCH a.availability av
+            LEFT JOIN FETCH a.substituteCounselor sc
+            LEFT JOIN FETCH a.cancelledBy cb
+            LEFT JOIN FETCH a.profile p
+            LEFT JOIN FETCH a.session cs
+            WHERE a.deletedAt IS NULL
+              AND (c.counselorId = :counselorId OR sc.counselorId = :counselorId)
+              AND a.status = :status
+            ORDER BY a.startTime ASC
+            """)
+    List<Appointment> findAllForCounselorByStatus(@Param("counselorId") Integer counselorId,
+                                                  @Param("status") AppointmentStatus status);
+
+    @Query("""
+            SELECT a FROM Appointment a
+            JOIN FETCH a.student s
+            JOIN FETCH a.counselor c
+            JOIN FETCH a.availability av
+            LEFT JOIN FETCH a.substituteCounselor sc
+            LEFT JOIN FETCH a.cancelledBy cb
+            LEFT JOIN FETCH a.profile p
+            LEFT JOIN FETCH a.session cs
+            WHERE a.appointmentId = :appointmentId AND a.deletedAt IS NULL
+            """)
+    Optional<Appointment> findByIdWithCounselorDetails(@Param("appointmentId") Integer appointmentId);
 }

@@ -60,6 +60,9 @@ public enum ErrorCode {
     STUDENT_APPOINTMENT_OVERLAP(4007, "Bạn đã có lịch hẹn khác trùng giờ này", HttpStatus.CONFLICT),
     APPOINTMENT_STATUS_INVALID(4008, "Trạng thái lịch hẹn không hợp lệ cho thao tác này", HttpStatus.BAD_REQUEST),
     APPOINTMENT_ACCESS_DENIED(4009, "Bạn không có quyền thao tác trên lịch hẹn này", HttpStatus.FORBIDDEN),
+    APPOINTMENT_NOT_STARTED_YET(4010, "Chưa đến giờ hẹn, chưa thể ghi nhận hoàn thành hoặc vắng mặt", HttpStatus.BAD_REQUEST),
+    SESSION_EDIT_FORBIDDEN(4011, "Chỉ chuyên viên thực hiện buổi tham vấn mới có quyền sửa ghi chú", HttpStatus.FORBIDDEN),
+    SESSION_TIME_INVALID(4012, "Giờ kết thúc phiên tham vấn phải sau giờ bắt đầu", HttpStatus.BAD_REQUEST),
 
     // Lỗi Yêu cầu hỗ trợ & SOS (50xx)
     REQUEST_NOT_FOUND(5001, "Không tìm thấy yêu cầu hỗ trợ hoặc sự kiện SOS", HttpStatus.NOT_FOUND),

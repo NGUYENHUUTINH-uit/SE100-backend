@@ -24,7 +24,6 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
 
-import java.util.Collections;
 import java.util.List;
 
 import static org.mockito.ArgumentMatchers.any;
@@ -93,7 +92,15 @@ class StudentSupportProfileControllerSecurityTest {
                 .counselorName("ThS. Trần Thị Mai")
                 .assignedDate("15/10/2026")
                 .status("Đang hỗ trợ")
-                .guidances(Collections.emptyList())
+                .guidances(List.of(
+                        StudentActiveSupportProfileResponse.CounselorGuidanceDto.builder()
+                                .id("gd-1")
+                                .sessionTitle("BUỔI 29/11/2026")
+                                .isShared(true)
+                                .adviceText("Hít thở sâu 4-7-8")
+                                .nextAppointmentInfo("07/12/2026 09:00")
+                                .build()
+                ))
                 .build();
 
         when(studentSupportProfileService.getActiveProfile(any())).thenReturn(resp);
@@ -103,6 +110,7 @@ class StudentSupportProfileControllerSecurityTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value(200))
                 .andExpect(jsonPath("$.data.hasActiveProfile").value(true))
-                .andExpect(jsonPath("$.data.counselorName").value("ThS. Trần Thị Mai"));
+                .andExpect(jsonPath("$.data.counselorName").value("ThS. Trần Thị Mai"))
+                .andExpect(jsonPath("$.data.guidances[0].isShared").value(true));
     }
 }
