@@ -148,11 +148,21 @@ public class CounselorAppointmentServiceImpl implements CounselorAppointmentServ
     }
 
     private Counselor requireCounselor(User counselorUser) {
+        return requireCounselor(counselorRepository, counselorUser);
+    }
+
+    private Appointment requireOwnedAppointment(Integer counselorId, Integer appointmentId) {
+        return requireOwnedAppointment(appointmentRepository, counselorId, appointmentId);
+    }
+
+    static Counselor requireCounselor(CounselorRepository counselorRepository, User counselorUser) {
         return counselorRepository.findById(counselorUser.getUserId())
                 .orElseThrow(() -> new AppException(ErrorCode.COUNSELOR_NOT_FOUND));
     }
 
-    private Appointment requireOwnedAppointment(Integer counselorId, Integer appointmentId) {
+    static Appointment requireOwnedAppointment(AppointmentRepository appointmentRepository,
+                                             Integer counselorId,
+                                             Integer appointmentId) {
         Appointment appointment = appointmentRepository.findByIdWithCounselorDetails(appointmentId)
                 .orElseThrow(() -> new AppException(ErrorCode.APPOINTMENT_NOT_FOUND));
 
