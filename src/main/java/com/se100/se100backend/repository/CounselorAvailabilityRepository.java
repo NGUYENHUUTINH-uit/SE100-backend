@@ -54,9 +54,9 @@ public interface CounselorAvailabilityRepository extends JpaRepository<Counselor
                                                     @Param("activeStatus") UserStatus activeStatus,
                                                     @Param("activeAppointmentStatuses") Collection<AppointmentStatus> activeAppointmentStatuses);
 
-    /** Suất nào đang có lịch hẹn hiệu lực (PENDING/CONFIRMED) - cùng điều kiện với uq_appt_active_slot trong DB */
+    /** Suất nào đang có lịch hẹn hiệu lực (PENDING/CONFIRMED/RESCHEDULE_REQUESTED) - cùng điều kiện với uq_appt_active_slot trong DB */
     default List<Integer> findBookedIds(Collection<Integer> ids) {
-        return findIdsWithAppointmentStatus(ids, List.of(AppointmentStatus.PENDING, AppointmentStatus.CONFIRMED));
+        return findIdsWithAppointmentStatus(ids, AppointmentRepository.ACTIVE_STATUSES);
     }
 
     // Truyền enum qua tham số: hằng enum viết thẳng trong JPQL bị dịch thành ::appointmentstatus (tên class Java),

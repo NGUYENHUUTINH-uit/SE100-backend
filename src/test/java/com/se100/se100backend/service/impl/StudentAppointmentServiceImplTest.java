@@ -14,6 +14,7 @@ import com.se100.se100backend.exception.ErrorCode;
 import com.se100.se100backend.repository.AppointmentRepository;
 import com.se100.se100backend.repository.CounselorAvailabilityRepository;
 import com.se100.se100backend.repository.StudentRepository;
+import com.se100.se100backend.service.AppointmentExpirationService;
 import com.se100.se100backend.service.StudentAppointmentService;
 import com.se100.se100backend.service.SystemLogService;
 import org.junit.jupiter.api.BeforeEach;
@@ -35,6 +36,7 @@ class StudentAppointmentServiceImplTest {
 
     private CounselorAvailabilityRepository availabilityRepository;
     private AppointmentRepository appointmentRepository;
+    private AppointmentExpirationService appointmentExpirationService;
     private SystemLogService systemLogService;
     private StudentAppointmentServiceImpl service;
     private final User student = User.builder().userId(10).role(UserRole.STUDENT).status(UserStatus.ACTIVE).build();
@@ -45,8 +47,10 @@ class StudentAppointmentServiceImplTest {
         availabilityRepository = mock(CounselorAvailabilityRepository.class);
         appointmentRepository = mock(AppointmentRepository.class);
         StudentRepository studentRepository = mock(StudentRepository.class);
+        appointmentExpirationService = mock(AppointmentExpirationService.class);
         systemLogService = mock(SystemLogService.class);
-        service = new StudentAppointmentServiceImpl(availabilityRepository, appointmentRepository, studentRepository, systemLogService);
+        service = new StudentAppointmentServiceImpl(
+                availabilityRepository, appointmentRepository, studentRepository, appointmentExpirationService, systemLogService);
 
         User counselorUser = User.builder().userId(7).role(UserRole.COUNSELOR).status(UserStatus.ACTIVE).build();
         Counselor counselor = Counselor.builder().counselorId(7).user(counselorUser).fullName("ThS. Trần Minh Tâm").build();
@@ -156,10 +160,14 @@ class StudentAppointmentServiceImplTest {
 
         service.listMyAppointments(student, StudentAppointmentService.Scope.PAST);
         verify(appointmentRepository).findPast(eq(10), any(), eq(AppointmentRepository.ACTIVE_STATUSES_WITH_RESCHEDULE));
+
+        verify(appointmentExpirationService, times(2)).expireOverdueForStudent(10);
     }
 
     @Test
     void availableSlots_defaultsToTwoWeeksAndRejectsLongRange() {
+        assertThat(AppointmentRepository.ACTIVE_STATUSES).containsExactlyInAnyOrder(
+                AppointmentStatus.PENDING, AppointmentStatus.CONFIRMED, AppointmentStatus.RESCHEDULE_REQUESTED);
         service.findAvailableSlots(null, null, null);
         verify(availabilityRepository).findOpenForStudents(isNull(), any(), any(), any(), eq(UserStatus.ACTIVE), eq(AppointmentRepository.ACTIVE_STATUSES));
 
@@ -241,6 +249,11 @@ class StudentAppointmentServiceImplTest {
 
         Appointment apNoShow = createTestAppointment(10, AppointmentStatus.NO_SHOW, LocalDateTime.now().plusDays(1));
         when(appointmentRepository.findById(42)).thenReturn(Optional.of(apNoShow));
+        assertError(() -> service.cancel(student, 42, CancelAppointmentRequest.builder().reason("Hủy").build()),
+                ErrorCode.APPOINTMENT_STATUS_INVALID);
+
+        Appointment apExpired = createTestAppointment(10, AppointmentStatus.EXPIRED, LocalDateTime.now().plusDays(1));
+        when(appointmentRepository.findById(42)).thenReturn(Optional.of(apExpired));
         assertError(() -> service.cancel(student, 42, CancelAppointmentRequest.builder().reason("Hủy").build()),
                 ErrorCode.APPOINTMENT_STATUS_INVALID);
     }

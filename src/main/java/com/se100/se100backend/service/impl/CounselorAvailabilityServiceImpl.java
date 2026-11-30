@@ -2,6 +2,7 @@ package com.se100.se100backend.service.impl;
 
 import com.se100.se100backend.dto.availability.AvailabilitySlotResponse;
 import com.se100.se100backend.dto.availability.CreateAvailabilityRequest;
+import com.se100.se100backend.dto.availability.ScheduleConfigResponse;
 import com.se100.se100backend.entity.CounselorAvailability;
 import com.se100.se100backend.entity.SystemConfig;
 import com.se100.se100backend.entity.User;
@@ -10,6 +11,7 @@ import com.se100.se100backend.exception.AppException;
 import com.se100.se100backend.exception.ErrorCode;
 import com.se100.se100backend.repository.CounselorAvailabilityRepository;
 import com.se100.se100backend.repository.CounselorRepository;
+import com.se100.se100backend.repository.ServiceHourRepository;
 import com.se100.se100backend.repository.SystemConfigRepository;
 import com.se100.se100backend.service.CounselorAvailabilityService;
 import com.se100.se100backend.service.SystemLogService;
@@ -36,6 +38,7 @@ public class CounselorAvailabilityServiceImpl implements CounselorAvailabilitySe
     private final CounselorAvailabilityRepository availabilityRepository;
     private final CounselorRepository counselorRepository;
     private final SystemConfigRepository systemConfigRepository;
+    private final ServiceHourRepository serviceHourRepository;
     private final SystemLogService systemLogService;
 
     @Override
@@ -107,6 +110,22 @@ public class CounselorAvailabilityServiceImpl implements CounselorAvailabilitySe
         }
         slot.setDeletedAt(LocalDateTime.now());
         systemLogService.log(counselor, ACTION_DELETE, "Counselor_Availability", availabilityId, LogResult.SUCCESS, null);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public ScheduleConfigResponse getScheduleConfig() {
+        List<ScheduleConfigResponse.ServiceHourItem> hours = serviceHourRepository.findAllByOrderByDayOfWeekAsc().stream()
+                .map(h -> ScheduleConfigResponse.ServiceHourItem.builder()
+                        .dayOfWeek(h.getDayOfWeek())
+                        .openTime(h.getOpenTime())
+                        .closeTime(h.getCloseTime())
+                        .build())
+                .toList();
+        return ScheduleConfigResponse.builder()
+                .sessionDurationMinutes(sessionMinutes())
+                .serviceHours(hours)
+                .build();
     }
 
     private int sessionMinutes() {

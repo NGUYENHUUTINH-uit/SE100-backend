@@ -11,6 +11,7 @@ import com.se100.se100backend.exception.AppException;
 import com.se100.se100backend.exception.ErrorCode;
 import com.se100.se100backend.repository.AppointmentRepository;
 import com.se100.se100backend.repository.CounselorRepository;
+import com.se100.se100backend.service.AppointmentExpirationService;
 import com.se100.se100backend.service.SystemLogService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -30,6 +31,7 @@ class CounselorAppointmentServiceImplTest {
 
     private AppointmentRepository appointmentRepository;
     private CounselorRepository counselorRepository;
+    private AppointmentExpirationService appointmentExpirationService;
     private SystemLogService systemLogService;
     private CounselorAppointmentServiceImpl service;
 
@@ -46,8 +48,10 @@ class CounselorAppointmentServiceImplTest {
     void setUp() {
         appointmentRepository = mock(AppointmentRepository.class);
         counselorRepository = mock(CounselorRepository.class);
+        appointmentExpirationService = mock(AppointmentExpirationService.class);
         systemLogService = mock(SystemLogService.class);
-        service = new CounselorAppointmentServiceImpl(appointmentRepository, counselorRepository, systemLogService);
+        service = new CounselorAppointmentServiceImpl(
+                appointmentRepository, counselorRepository, appointmentExpirationService, systemLogService);
 
         primaryCounselor = Counselor.builder().counselorId(7).user(counselorUser).fullName("ThS. Trần Minh Tâm").build();
         substituteCounselor = Counselor.builder().counselorId(8).user(substituteUser).fullName("ThS. Lê Hoàng").build();
@@ -94,6 +98,7 @@ class CounselorAppointmentServiceImplTest {
         when(appointmentRepository.findAllForCounselor(8)).thenReturn(List.of(subAppt, cancelledByStudent));
         List<CounselorAppointmentResponse> all = service.listMyAppointments(substituteUser, null);
 
+        verify(appointmentExpirationService).expireOverdueForCounselor(8);
         assertThat(all).hasSize(2);
         assertThat(all.get(0).isSubstituteForMe()).isTrue();
         assertThat(all.get(0).isNeedsSessionNote()).isTrue();
@@ -102,7 +107,26 @@ class CounselorAppointmentServiceImplTest {
 
         when(appointmentRepository.findAllForCounselorByStatus(7, AppointmentStatus.PENDING)).thenReturn(List.of());
         assertThat(service.listMyAppointments(counselorUser, AppointmentStatus.PENDING)).isEmpty();
+        verify(appointmentExpirationService).expireOverdueForCounselor(7);
         verify(appointmentRepository).findAllForCounselorByStatus(7, AppointmentStatus.PENDING);
+    }
+
+    @Test
+    void listMyAppointments_computesNeedsSessionNoteForPastConfirmedOnly() {
+        Appointment pastConfirmed = buildAppointment(AppointmentStatus.CONFIRMED, LocalDateTime.now().minusHours(2));
+        Appointment futureConfirmed = buildAppointment(AppointmentStatus.CONFIRMED, LocalDateTime.now().plusDays(1));
+        futureConfirmed.setAppointmentId(101);
+        Appointment pastConfirmedWithSession = buildAppointment(AppointmentStatus.CONFIRMED, LocalDateTime.now().minusHours(3));
+        pastConfirmedWithSession.setAppointmentId(102);
+        pastConfirmedWithSession.setSession(CounselingSession.builder().sessionId(55).build());
+
+        when(appointmentRepository.findAllForCounselor(7))
+                .thenReturn(List.of(pastConfirmed, futureConfirmed, pastConfirmedWithSession));
+
+        List<CounselorAppointmentResponse> list = service.listMyAppointments(counselorUser, null);
+
+        assertThat(list).extracting(CounselorAppointmentResponse::isNeedsSessionNote)
+                .containsExactly(true, false, false);
     }
 
     @Test
@@ -121,10 +145,14 @@ class CounselorAppointmentServiceImplTest {
     }
 
     @Test
-    void confirm_rejectsInvalidStatusOrNonOwner() {
+    void confirm_rejectsInvalidStatusPastTimeOrNonOwner() {
         Appointment apConfirmed = buildAppointment(AppointmentStatus.CONFIRMED, LocalDateTime.now().plusDays(1));
         when(appointmentRepository.findByIdWithCounselorDetails(100)).thenReturn(Optional.of(apConfirmed));
         assertError(() -> service.confirm(counselorUser, 100), ErrorCode.APPOINTMENT_STATUS_INVALID);
+
+        Appointment apPendingPast = buildAppointment(AppointmentStatus.PENDING, LocalDateTime.now().minusMinutes(10));
+        when(appointmentRepository.findByIdWithCounselorDetails(100)).thenReturn(Optional.of(apPendingPast));
+        assertError(() -> service.confirm(counselorUser, 100), ErrorCode.APPOINTMENT_TIME_INVALID);
 
         Appointment apPending = buildAppointment(AppointmentStatus.PENDING, LocalDateTime.now().plusDays(1));
         when(appointmentRepository.findByIdWithCounselorDetails(100)).thenReturn(Optional.of(apPending));
@@ -184,6 +212,11 @@ class CounselorAppointmentServiceImplTest {
         when(appointmentRepository.findByIdWithCounselorDetails(100)).thenReturn(Optional.of(pastConfirmed));
         assertError(() -> service.reject(counselorUser, 100, RejectAppointmentRequest.builder().reason("x").build()),
                 ErrorCode.CANNOT_CANCEL_PAST_APPOINTMENT);
+
+        Appointment expiredAp = buildAppointment(AppointmentStatus.EXPIRED, LocalDateTime.now().minusHours(1));
+        when(appointmentRepository.findByIdWithCounselorDetails(100)).thenReturn(Optional.of(expiredAp));
+        assertError(() -> service.reject(counselorUser, 100, RejectAppointmentRequest.builder().reason("x").build()),
+                ErrorCode.APPOINTMENT_STATUS_INVALID);
     }
 
     @Test

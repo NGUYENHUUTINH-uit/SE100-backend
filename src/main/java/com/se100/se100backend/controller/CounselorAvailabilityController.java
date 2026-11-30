@@ -3,6 +3,7 @@ package com.se100.se100backend.controller;
 import com.se100.se100backend.dto.ApiResponse;
 import com.se100.se100backend.dto.availability.AvailabilitySlotResponse;
 import com.se100.se100backend.dto.availability.CreateAvailabilityRequest;
+import com.se100.se100backend.dto.availability.ScheduleConfigResponse;
 import com.se100.se100backend.entity.User;
 import com.se100.se100backend.service.CounselorAvailabilityService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -47,6 +48,12 @@ public class CounselorAvailabilityController {
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime from,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime to) {
         return ResponseEntity.ok(ApiResponse.success(availabilityService.listSlots(counselor, from, to)));
+    }
+
+    @Operation(summary = "Cấu hình thời lượng buổi tham vấn và giờ phục vụ cho màn lịch làm việc")
+    @GetMapping("/config")
+    public ResponseEntity<ApiResponse<ScheduleConfigResponse>> getConfig() {
+        return ResponseEntity.ok(ApiResponse.success(availabilityService.getScheduleConfig()));
     }
 
     @Operation(summary = "Xóa suất chưa có lịch hẹn (xóa mềm)")
