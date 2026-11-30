@@ -73,6 +73,9 @@ app:
   firebase:
     # Đường dẫn tuyệt đối tới file service account JSON nằm NGOÀI repo (SE1-72)
     credentials-path: ${FIREBASE_CREDENTIALS_PATH:}
+  appointment:
+    # Chu kỳ quét và chuyển các lịch PENDING/RESCHEDULE_REQUESTED quá giờ sang EXPIRED (ms)
+    expire-check-interval-ms: ${APPOINTMENT_EXPIRE_CHECK_INTERVAL_MS:60000}
 
 # Cấu hình Swagger OpenAPI
 springdoc:

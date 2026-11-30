@@ -16,6 +16,7 @@ import com.se100.se100backend.exception.ErrorCode;
 import com.se100.se100backend.repository.AppointmentRepository;
 import com.se100.se100backend.repository.CounselorAvailabilityRepository;
 import com.se100.se100backend.repository.StudentRepository;
+import com.se100.se100backend.service.AppointmentExpirationService;
 import com.se100.se100backend.service.StudentAppointmentService;
 import com.se100.se100backend.service.SystemLogService;
 import lombok.RequiredArgsConstructor;
@@ -41,6 +42,7 @@ public class StudentAppointmentServiceImpl implements StudentAppointmentService 
     private final CounselorAvailabilityRepository availabilityRepository;
     private final AppointmentRepository appointmentRepository;
     private final StudentRepository studentRepository;
+    private final AppointmentExpirationService appointmentExpirationService;
     private final SystemLogService systemLogService;
 
     @Override
@@ -105,8 +107,9 @@ public class StudentAppointmentServiceImpl implements StudentAppointmentService 
     }
 
     @Override
-    @Transactional(readOnly = true)
+    @Transactional
     public List<AppointmentResponse> listMyAppointments(User student, Scope scope) {
+        appointmentExpirationService.expireOverdueForStudent(student.getUserId());
         LocalDateTime now = LocalDateTime.now();
         List<Appointment> appointments = scope == Scope.PAST
                 ? appointmentRepository.findPast(student.getUserId(), now, AppointmentRepository.ACTIVE_STATUSES_WITH_RESCHEDULE)
@@ -137,6 +140,9 @@ public class StudentAppointmentServiceImpl implements StudentAppointmentService 
         }
         if (appointment.getStatus() == AppointmentStatus.NO_SHOW) {
             throw new AppException(ErrorCode.APPOINTMENT_STATUS_INVALID, "Không thể hủy lịch hẹn đã đánh dấu vắng mặt");
+        }
+        if (appointment.getStatus() == AppointmentStatus.EXPIRED) {
+            throw new AppException(ErrorCode.APPOINTMENT_STATUS_INVALID, "Lịch hẹn này đã hết hạn xác nhận");
         }
 
         appointment.setStatus(AppointmentStatus.CANCELLED);

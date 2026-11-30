@@ -29,6 +29,10 @@ public interface AppointmentRepository extends JpaRepository<Appointment, Intege
     List<AppointmentStatus> ACTIVE_STATUSES_WITH_RESCHEDULE =
             List.of(AppointmentStatus.PENDING, AppointmentStatus.CONFIRMED, AppointmentStatus.RESCHEDULE_REQUESTED);
 
+    /** Lịch hẹn chưa được xác nhận có thể tự động chuyển sang EXPIRED khi quá giờ */
+    List<AppointmentStatus> EXPIRABLE_STATUSES =
+            List.of(AppointmentStatus.PENDING, AppointmentStatus.RESCHEDULE_REQUESTED);
+
     @Query("""
             SELECT COUNT(ap) > 0 FROM Appointment ap
             WHERE ap.student.studentId = :studentId AND ap.deletedAt IS NULL AND ap.status IN :statuses
@@ -107,4 +111,40 @@ public interface AppointmentRepository extends JpaRepository<Appointment, Intege
             WHERE a.appointmentId = :appointmentId AND a.deletedAt IS NULL
             """)
     Optional<Appointment> findByIdWithCounselorDetails(@Param("appointmentId") Integer appointmentId);
+
+    /** Lịch hẹn chưa được xác nhận đã quá giờ cần chuyển sang EXPIRED */
+    @Query("""
+            SELECT a FROM Appointment a
+            WHERE a.deletedAt IS NULL
+              AND a.status IN :statuses
+              AND a.startTime <= :now
+            ORDER BY a.startTime ASC
+            """)
+    List<Appointment> findOverdueByStatuses(@Param("now") LocalDateTime now,
+                                            @Param("statuses") Collection<AppointmentStatus> statuses);
+
+    @Query("""
+            SELECT a FROM Appointment a
+            LEFT JOIN a.substituteCounselor sc
+            WHERE a.deletedAt IS NULL
+              AND (a.counselor.counselorId = :counselorId OR sc.counselorId = :counselorId)
+              AND a.status IN :statuses
+              AND a.startTime <= :now
+            ORDER BY a.startTime ASC
+            """)
+    List<Appointment> findOverdueForCounselorByStatuses(@Param("counselorId") Integer counselorId,
+                                                        @Param("now") LocalDateTime now,
+                                                        @Param("statuses") Collection<AppointmentStatus> statuses);
+
+    @Query("""
+            SELECT a FROM Appointment a
+            WHERE a.deletedAt IS NULL
+              AND a.student.studentId = :studentId
+              AND a.status IN :statuses
+              AND a.startTime <= :now
+            ORDER BY a.startTime ASC
+            """)
+    List<Appointment> findOverdueForStudentByStatuses(@Param("studentId") Integer studentId,
+                                                      @Param("now") LocalDateTime now,
+                                                      @Param("statuses") Collection<AppointmentStatus> statuses);
 }

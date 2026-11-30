@@ -15,6 +15,7 @@ import com.se100.se100backend.exception.AppException;
 import com.se100.se100backend.exception.ErrorCode;
 import com.se100.se100backend.repository.AppointmentRepository;
 import com.se100.se100backend.repository.CounselorRepository;
+import com.se100.se100backend.service.AppointmentExpirationService;
 import com.se100.se100backend.service.CounselorAppointmentService;
 import com.se100.se100backend.service.SystemLogService;
 import lombok.RequiredArgsConstructor;
@@ -36,12 +37,14 @@ public class CounselorAppointmentServiceImpl implements CounselorAppointmentServ
 
     private final AppointmentRepository appointmentRepository;
     private final CounselorRepository counselorRepository;
+    private final AppointmentExpirationService appointmentExpirationService;
     private final SystemLogService systemLogService;
 
     @Override
-    @Transactional(readOnly = true)
+    @Transactional
     public List<CounselorAppointmentResponse> listMyAppointments(User counselorUser, AppointmentStatus status) {
         Counselor counselor = requireCounselor(counselorUser);
+        appointmentExpirationService.expireOverdueForCounselor(counselor.getCounselorId());
         List<Appointment> appointments = status != null
                 ? appointmentRepository.findAllForCounselorByStatus(counselor.getCounselorId(), status)
                 : appointmentRepository.findAllForCounselor(counselor.getCounselorId());
@@ -59,6 +62,10 @@ public class CounselorAppointmentServiceImpl implements CounselorAppointmentServ
         if (appointment.getStatus() != AppointmentStatus.PENDING) {
             throw new AppException(ErrorCode.APPOINTMENT_STATUS_INVALID,
                     "Chỉ có thể xác nhận lịch hẹn đang ở trạng thái chờ xác nhận");
+        }
+        if (!appointment.getStartTime().isAfter(LocalDateTime.now())) {
+            throw new AppException(ErrorCode.APPOINTMENT_TIME_INVALID,
+                    "Lịch hẹn đã qua giờ, không thể xác nhận");
         }
 
         appointment.setStatus(AppointmentStatus.CONFIRMED);
@@ -106,7 +113,8 @@ public class CounselorAppointmentServiceImpl implements CounselorAppointmentServ
         AppointmentStatus currentStatus = appointment.getStatus();
         if (currentStatus == AppointmentStatus.CANCELLED
                 || currentStatus == AppointmentStatus.COMPLETED
-                || currentStatus == AppointmentStatus.NO_SHOW) {
+                || currentStatus == AppointmentStatus.NO_SHOW
+                || currentStatus == AppointmentStatus.EXPIRED) {
             throw new AppException(ErrorCode.APPOINTMENT_STATUS_INVALID,
                     "Không thể từ chối hoặc hủy lịch hẹn đã ở trạng thái kết thúc");
         }
