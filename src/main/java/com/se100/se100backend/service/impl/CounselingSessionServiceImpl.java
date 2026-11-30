@@ -152,17 +152,22 @@ public class CounselingSessionServiceImpl implements CounselingSessionService {
 
         Optional<SupportPlan> latestPlanOpt = supportPlanRepository.findLatestByProfileId(profile.getProfileId());
         String latestPlanText = latestPlanOpt.map(SupportPlan::getPlan).orElse(null);
+        LocalDate latestFollowUpDate = latestPlanOpt.map(SupportPlan::getNextFollowUpDate).orElse(null);
+        String requestedPlan = trimToNull(request.getFollowUpPlan());
+        LocalDate requestedNextDate = request.getNextAppointmentDate();
 
-        if (StringUtils.hasText(request.getFollowUpPlan()) || request.getNextAppointmentDate() != null) {
+        boolean planChanged = requestedPlan != null && !requestedPlan.equals(latestPlanText);
+        boolean dateChanged = requestedNextDate != null && !requestedNextDate.equals(latestFollowUpDate);
+
+        if (planChanged || dateChanged) {
             int nextPlanVersion = latestPlanOpt.map(p -> p.getVersion() + 1).orElse(1);
-            String resolvedPlan = StringUtils.hasText(request.getFollowUpPlan())
-                    ? request.getFollowUpPlan().trim()
-                    : latestPlanText;
+            String resolvedPlan = requestedPlan != null ? requestedPlan : latestPlanText;
+            LocalDate resolvedNextDate = requestedNextDate != null ? requestedNextDate : latestFollowUpDate;
             SupportPlan savedPlan = supportPlanRepository.saveAndFlush(SupportPlan.builder()
                     .profile(profile)
                     .version(nextPlanVersion)
                     .plan(resolvedPlan)
-                    .nextFollowUpDate(request.getNextAppointmentDate())
+                    .nextFollowUpDate(resolvedNextDate)
                     .updatedBy(counselor)
                     .build());
             latestPlanText = savedPlan.getPlan();

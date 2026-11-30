@@ -365,14 +365,17 @@ public class CounselorSupportProfileServiceImpl implements CounselorSupportProfi
         // 6. Appointments
         List<Appointment> appointments = appointmentRepository.findAllByProfileIdOrderByStartTimeDesc(p.getProfileId());
         List<CounselorProfileDetailResponse.ProfileAppointmentDto> appointmentDtos = appointments.stream()
-                .map(a -> CounselorProfileDetailResponse.ProfileAppointmentDto.builder()
-                        .appointmentId(a.getAppointmentId())
-                        .startTime(a.getStartTime())
-                        .endTime(a.getEndTime())
-                        .status(a.getStatus())
-                        .needsSessionNote(a.getStatus() == AppointmentStatus.CONFIRMED && a.getSession() == null)
-                        .build()
-                ).toList();
+                .map(a -> {
+                    Integer sessionId = (a.getSession() != null && a.getSession().getDeletedAt() == null)
+                            ? a.getSession().getSessionId() : null;
+                    return CounselorProfileDetailResponse.ProfileAppointmentDto.builder()
+                            .appointmentId(a.getAppointmentId())
+                            .startTime(a.getStartTime())
+                            .endTime(a.getEndTime())
+                            .status(a.getStatus())
+                            .needsSessionNote(CounselorAppointmentServiceImpl.computeNeedsSessionNote(a, sessionId))
+                            .build();
+                }).toList();
 
         // 7. Survey Results
         List<SurveyResult> surveyResults = surveyResultRepository.findAllActiveByStudentIdsWithSurveyOrderByCreatedAtDesc(List.of(s.getStudentId()));

@@ -228,8 +228,26 @@ public class CounselorAppointmentServiceImpl implements CounselorAppointmentServ
                 .substituteForMe(substituteForMe)
                 .cancelledByRole(ap.getCancelledBy() != null ? ap.getCancelledBy().getRole() : null)
                 .sessionId(sessionId)
-                .needsSessionNote(ap.getStatus() == AppointmentStatus.COMPLETED && sessionId == null)
+                .needsSessionNote(computeNeedsSessionNote(ap, sessionId))
                 .build();
+    }
+
+    /**
+     * Lịch hẹn cần ghi nhận kết quả/phiên tham vấn:
+     * - Chưa có Counseling_Session hiệu lực; và
+     * - Đang ở trạng thái COMPLETED (bắt buộc ghi phiên), hoặc CONFIRMED nhưng đã đến/qua giờ hẹn.
+     */
+    static boolean computeNeedsSessionNote(Appointment ap, Integer sessionId) {
+        if (sessionId != null) {
+            return false;
+        }
+        AppointmentStatus status = ap.getStatus();
+        if (status == AppointmentStatus.COMPLETED) {
+            return true;
+        }
+        return status == AppointmentStatus.CONFIRMED
+                && ap.getStartTime() != null
+                && !ap.getStartTime().isAfter(LocalDateTime.now());
     }
 
     static CounselorSummaryDto toCounselorSummary(Counselor counselor) {

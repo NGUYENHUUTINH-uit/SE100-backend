@@ -22,12 +22,12 @@ public interface AppointmentRepository extends JpaRepository<Appointment, Intege
             """)
     List<Appointment> findAllByProfileIdOrderByStartTimeDesc(@Param("profileId") Integer profileId);
 
-    /** Lịch hẹn hiệu lực đang chiếm giờ: cùng điều kiện với ex_appt_student_overlap (BR-02) */
-    List<AppointmentStatus> ACTIVE_STATUSES = List.of(AppointmentStatus.PENDING, AppointmentStatus.CONFIRMED);
-
-    /** Còn hiệu lực với sinh viên: thêm lịch đang chờ đổi (RESCHEDULE_REQUESTED) */
-    List<AppointmentStatus> ACTIVE_STATUSES_WITH_RESCHEDULE =
+    /** Lịch hẹn hiệu lực đang chiếm giờ: gồm PENDING, CONFIRMED và RESCHEDULE_REQUESTED (BR-02) */
+    List<AppointmentStatus> ACTIVE_STATUSES =
             List.of(AppointmentStatus.PENDING, AppointmentStatus.CONFIRMED, AppointmentStatus.RESCHEDULE_REQUESTED);
+
+    /** Giữ tên hằng tương thích ngược cho các truy vấn danh sách sinh viên */
+    List<AppointmentStatus> ACTIVE_STATUSES_WITH_RESCHEDULE = ACTIVE_STATUSES;
 
     /** Lịch hẹn chưa được xác nhận có thể tự động chuyển sang EXPIRED khi quá giờ */
     List<AppointmentStatus> EXPIRABLE_STATUSES =
