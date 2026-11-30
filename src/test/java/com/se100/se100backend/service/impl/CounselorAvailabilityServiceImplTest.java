@@ -2,14 +2,17 @@ package com.se100.se100backend.service.impl;
 
 import com.se100.se100backend.dto.availability.AvailabilitySlotResponse;
 import com.se100.se100backend.dto.availability.CreateAvailabilityRequest;
+import com.se100.se100backend.dto.availability.ScheduleConfigResponse;
 import com.se100.se100backend.entity.Counselor;
 import com.se100.se100backend.entity.CounselorAvailability;
+import com.se100.se100backend.entity.ServiceHour;
 import com.se100.se100backend.entity.SystemConfig;
 import com.se100.se100backend.entity.User;
 import com.se100.se100backend.exception.AppException;
 import com.se100.se100backend.exception.ErrorCode;
 import com.se100.se100backend.repository.CounselorAvailabilityRepository;
 import com.se100.se100backend.repository.CounselorRepository;
+import com.se100.se100backend.repository.ServiceHourRepository;
 import com.se100.se100backend.repository.SystemConfigRepository;
 import com.se100.se100backend.service.SystemLogService;
 import org.junit.jupiter.api.BeforeEach;
@@ -32,6 +35,7 @@ class CounselorAvailabilityServiceImplTest {
 
     private CounselorAvailabilityRepository availabilityRepository;
     private SystemConfigRepository configRepository;
+    private ServiceHourRepository serviceHourRepository;
     private CounselorAvailabilityServiceImpl service;
     private final User counselor = User.builder().userId(7).build();
     private final LocalDate tomorrow = LocalDate.now().plusDays(1);
@@ -40,9 +44,10 @@ class CounselorAvailabilityServiceImplTest {
     void setUp() {
         availabilityRepository = mock(CounselorAvailabilityRepository.class);
         configRepository = mock(SystemConfigRepository.class);
+        serviceHourRepository = mock(ServiceHourRepository.class);
         CounselorRepository counselorRepository = mock(CounselorRepository.class);
         service = new CounselorAvailabilityServiceImpl(availabilityRepository, counselorRepository, configRepository,
-                mock(SystemLogService.class));
+                serviceHourRepository, mock(SystemLogService.class));
         when(counselorRepository.getReferenceById(7)).thenReturn(Counselor.builder().counselorId(7).build());
         when(configRepository.findById(1)).thenReturn(Optional.of(SystemConfig.builder().sessionDurationMinutes(50).build()));
         AtomicInteger ids = new AtomicInteger(100);
@@ -149,5 +154,19 @@ class CounselorAvailabilityServiceImplTest {
 
         ownedSlot(99);
         assertError(() -> service.deleteSlot(counselor, 5), ErrorCode.AVAILABILITY_NOT_FOUND);
+    }
+
+    @Test
+    void getScheduleConfig_returnsConfiguredDurationAndServiceHours() {
+        when(serviceHourRepository.findAllByOrderByDayOfWeekAsc()).thenReturn(List.of(
+                ServiceHour.builder().serviceHourId(1).dayOfWeek(1).openTime(LocalTime.of(7, 30)).closeTime(LocalTime.of(17, 30)).build(),
+                ServiceHour.builder().serviceHourId(6).dayOfWeek(6).openTime(LocalTime.of(8, 0)).closeTime(LocalTime.of(12, 0)).build()
+        ));
+
+        ScheduleConfigResponse cfg = service.getScheduleConfig();
+
+        assertThat(cfg.getSessionDurationMinutes()).isEqualTo(50);
+        assertThat(cfg.getServiceHours()).hasSize(2);
+        assertThat(cfg.getServiceHours().get(0).getDayOfWeek()).isEqualTo(1);
     }
 }

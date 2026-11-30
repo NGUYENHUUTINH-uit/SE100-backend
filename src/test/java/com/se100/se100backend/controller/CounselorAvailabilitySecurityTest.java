@@ -1,6 +1,7 @@
 package com.se100.se100backend.controller;
 
 import com.se100.se100backend.config.CorsConfig;
+import com.se100.se100backend.dto.availability.ScheduleConfigResponse;
 import com.se100.se100backend.entity.User;
 import com.se100.se100backend.enums.UserRole;
 import com.se100.se100backend.enums.UserStatus;
@@ -88,5 +89,18 @@ class CounselorAvailabilitySecurityTest {
         mockMvc.perform(get("/api/v1/counselor/availability").with(as(UserRole.COUNSELOR))
                         .param("from", "2030-01-06T00:00:00").param("to", "2030-01-13T00:00:00"))
                 .andExpect(status().isOk());
+    }
+
+    @Test
+    void configAllowsCounselorAndForbidsStudent() throws Exception {
+        when(availabilityService.getScheduleConfig()).thenReturn(ScheduleConfigResponse.builder()
+                .sessionDurationMinutes(50).serviceHours(List.of()).build());
+
+        mockMvc.perform(get("/api/v1/counselor/availability/config").with(as(UserRole.COUNSELOR)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.sessionDurationMinutes").value(50));
+
+        mockMvc.perform(get("/api/v1/counselor/availability/config").with(as(UserRole.STUDENT)))
+                .andExpect(status().isForbidden());
     }
 }

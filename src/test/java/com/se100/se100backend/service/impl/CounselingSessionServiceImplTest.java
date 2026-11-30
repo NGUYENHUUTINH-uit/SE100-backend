@@ -196,6 +196,41 @@ class CounselingSessionServiceImplTest {
     }
 
     @Test
+    void saveSession_doesNotDuplicateSupportPlanWhenPlanBlankAndDateUnchanged() {
+        Appointment ap = buildAppointment(AppointmentStatus.COMPLETED, LocalDateTime.now().minusHours(2));
+        SupportProfile profile = SupportProfile.builder().profileId(301).student(student).assignedCounselor(counselor)
+                .status(ProfileStatus.IN_PROGRESS).receivedDate(LocalDate.now()).build();
+        CounselingSession existingSession = CounselingSession.builder()
+                .sessionId(201).appointment(ap).profile(profile).student(student)
+                .sessionTime(ap.getStartTime()).createdBy(counselor).build();
+        ap.setProfile(profile);
+        ap.setSession(existingSession);
+
+        SessionNoteVersion v1 = SessionNoteVersion.builder()
+                .versionId(501).session(existingSession).version(1).content("Bản 1")
+                .editedBy(counselor).editedAt(LocalDateTime.now().minusMinutes(30)).build();
+        LocalDate sameNextDate = LocalDate.of(2026, 12, 7);
+
+        when(appointmentRepository.findByIdWithCounselorDetails(100)).thenReturn(Optional.of(ap));
+        when(counselingSessionRepository.findByAppointmentIdWithDetails(100)).thenReturn(Optional.of(existingSession));
+        when(sessionNoteVersionRepository.findAllBySessionIdOrderByVersionDesc(201)).thenReturn(List.of(v1));
+        when(supportPlanRepository.findLatestByProfileId(301)).thenReturn(Optional.of(
+                SupportPlan.builder().planId(1).profile(profile).version(1).plan("Kế hoạch cũ")
+                        .nextFollowUpDate(sameNextDate).updatedBy(counselor).build()));
+
+        SaveSessionRequest req = SaveSessionRequest.builder()
+                .content("Chỉnh sửa nội dung không đổi kế hoạch")
+                .followUpPlan("   ")
+                .nextAppointmentDate(sameNextDate)
+                .build();
+
+        SessionWorkspaceResponse resp = service.saveSession(counselorUser, 100, req);
+
+        verify(supportPlanRepository, never()).saveAndFlush(any());
+        assertThat(resp.getLatestPlan()).isEqualTo("Kế hoạch cũ");
+    }
+
+    @Test
     void saveSession_rejectsBeforeStartWrongStatusBadTimeOrDifferentEditor() {
         Appointment futureAp = buildAppointment(AppointmentStatus.CONFIRMED, LocalDateTime.now().plusHours(2));
         when(appointmentRepository.findByIdWithCounselorDetails(100)).thenReturn(Optional.of(futureAp));

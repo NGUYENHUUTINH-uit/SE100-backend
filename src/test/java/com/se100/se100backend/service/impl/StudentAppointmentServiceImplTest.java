@@ -166,6 +166,8 @@ class StudentAppointmentServiceImplTest {
 
     @Test
     void availableSlots_defaultsToTwoWeeksAndRejectsLongRange() {
+        assertThat(AppointmentRepository.ACTIVE_STATUSES).containsExactlyInAnyOrder(
+                AppointmentStatus.PENDING, AppointmentStatus.CONFIRMED, AppointmentStatus.RESCHEDULE_REQUESTED);
         service.findAvailableSlots(null, null, null);
         verify(availabilityRepository).findOpenForStudents(isNull(), any(), any(), any(), eq(UserStatus.ACTIVE), eq(AppointmentRepository.ACTIVE_STATUSES));
 

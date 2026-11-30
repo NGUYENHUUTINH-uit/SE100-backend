@@ -112,6 +112,24 @@ class CounselorAppointmentServiceImplTest {
     }
 
     @Test
+    void listMyAppointments_computesNeedsSessionNoteForPastConfirmedOnly() {
+        Appointment pastConfirmed = buildAppointment(AppointmentStatus.CONFIRMED, LocalDateTime.now().minusHours(2));
+        Appointment futureConfirmed = buildAppointment(AppointmentStatus.CONFIRMED, LocalDateTime.now().plusDays(1));
+        futureConfirmed.setAppointmentId(101);
+        Appointment pastConfirmedWithSession = buildAppointment(AppointmentStatus.CONFIRMED, LocalDateTime.now().minusHours(3));
+        pastConfirmedWithSession.setAppointmentId(102);
+        pastConfirmedWithSession.setSession(CounselingSession.builder().sessionId(55).build());
+
+        when(appointmentRepository.findAllForCounselor(7))
+                .thenReturn(List.of(pastConfirmed, futureConfirmed, pastConfirmedWithSession));
+
+        List<CounselorAppointmentResponse> list = service.listMyAppointments(counselorUser, null);
+
+        assertThat(list).extracting(CounselorAppointmentResponse::isNeedsSessionNote)
+                .containsExactly(true, false, false);
+    }
+
+    @Test
     void confirm_updatesPendingAppointmentAndLogs() {
         Appointment ap = buildAppointment(AppointmentStatus.PENDING, LocalDateTime.now().plusDays(1));
         when(appointmentRepository.findByIdWithCounselorDetails(100)).thenReturn(Optional.of(ap));
