@@ -77,4 +77,15 @@ public interface SupportRequestRepository extends JpaRepository<SupportRequest, 
             @Param("profileId") Integer profileId,
             @Param("studentId") Integer studentId
     );
+
+    /** SOS quá hạn chưa ai tiếp nhận và chưa báo dự phòng (FR-29). Chỉ lấy ID, xử lý từng dòng có khóa. */
+    @Query("""
+            SELECT r.requestId FROM SupportRequest r
+            WHERE r.source = :source AND r.status = :status AND r.deletedAt IS NULL
+              AND r.backupNotifiedAt IS NULL AND r.isFalseSos = false AND r.createdAt <= :cutoff
+            ORDER BY r.createdAt
+            """)
+    List<Integer> findIdsDueForBackupEscalation(@Param("source") RequestSource source,
+                                                @Param("status") com.se100.se100backend.enums.RequestStatus status,
+                                                @Param("cutoff") java.time.LocalDateTime cutoff);
 }

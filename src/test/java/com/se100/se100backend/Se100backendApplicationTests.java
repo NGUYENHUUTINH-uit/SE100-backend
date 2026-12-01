@@ -5,7 +5,8 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.TestPropertySource;
 
 @SpringBootTest
-@TestPropertySource(locations = "file:.env")
+// Tắt job leo thang SOS: test này nối Neon dùng chung, job chạy sẽ ghi Notifications/System_Logs thật
+@TestPropertySource(locations = "file:.env", properties = "app.sos.escalation.enabled=false")
 class Se100backendApplicationTests {
 
 	@Test

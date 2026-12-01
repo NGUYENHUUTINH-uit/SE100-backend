@@ -31,6 +31,9 @@ public interface UserRepository extends JpaRepository<User, Integer>, JpaSpecifi
     @Query("SELECT u FROM User u WHERE u.role = :role AND u.status = :status AND u.deletedAt IS NULL")
     List<User> lockByRoleAndStatus(@Param("role") UserRole role, @Param("status") UserStatus status);
 
+    @Query("SELECT u FROM User u WHERE u.role = :role AND u.status = :status AND u.deletedAt IS NULL")
+    List<User> findActiveByRoleAndStatus(@Param("role") UserRole role, @Param("status") UserStatus status);
+
     @Query("""
             SELECT u.role AS role, u.status AS status, COUNT(u) AS total
             FROM User u WHERE u.deletedAt IS NULL
