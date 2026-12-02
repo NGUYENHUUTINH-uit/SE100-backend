@@ -3,6 +3,7 @@ package com.se100.se100backend.service.impl;
 import com.se100.se100backend.entity.*;
 import com.se100.se100backend.enums.*;
 import com.se100.se100backend.repository.*;
+import com.se100.se100backend.service.StaffPushService;
 import com.se100.se100backend.service.SystemLogService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -23,6 +24,7 @@ class SosEscalationServiceImplTest {
     private UserRepository userRepository;
     private NotificationRepository notificationRepository;
     private SystemLogService systemLogService;
+    private StaffPushService staffPushService;
     private SosEscalationServiceImpl service;
     private SupportRequest sos;
 
@@ -34,10 +36,11 @@ class SosEscalationServiceImplTest {
         notificationRepository = mock(NotificationRepository.class);
         SystemConfigRepository systemConfigRepository = mock(SystemConfigRepository.class);
         systemLogService = mock(SystemLogService.class);
+        staffPushService = mock(StaffPushService.class);
         service = new SosEscalationServiceImpl(supportRequestRepository, dutyShiftRepository, userRepository,
-                notificationRepository, systemConfigRepository, systemLogService);
+                notificationRepository, systemConfigRepository, systemLogService, staffPushService);
         when(systemConfigRepository.findById(SystemConfigRepository.CONFIG_ID))
-                .thenReturn(Optional.of(SystemConfig.builder().backupEscalationMinutes(3).build()));
+                .thenReturn(Optional.of(SystemConfig.builder().backupEscalationMinutes(3).overdueMinutes(8).build()));
 
         sos = SupportRequest.builder().requestId(5).requestCode("SOS-1").source(RequestSource.STUDENT_SOS)
                 .status(RequestStatus.PENDING).build();
@@ -80,6 +83,7 @@ class SosEscalationServiceImplTest {
         assertThat(sent.getFirst().getRequest()).isSameAs(sos);
         verify(systemLogService).log(isNull(), eq(SosEscalationServiceImpl.ACTION_BACKUP_NOTIFIED), any(), eq(5),
                 eq(LogResult.SUCCESS), any());
+        verify(staffPushService).pushSosEscalation(List.of(9), StaffPushService.Kind.SOS_BACKUP_ESCALATION, 5);
     }
 
     @Test
@@ -100,5 +104,64 @@ class SosEscalationServiceImplTest {
         assertThat(service.notifyBackupForUnacknowledged()).isZero();
         assertThat(sos.getBackupNotifiedAt()).isNull();
         verifyNoInteractions(notificationRepository);
+    }
+
+    // ---------- Leo thang giám sát sau 8 phút ----------
+
+    private void dueForOverdue() {
+        sos.setBackupNotifiedAt(LocalDateTime.now().minusMinutes(5));
+        when(supportRequestRepository.findIdsDueForOverdueEscalation(eq(RequestSource.STUDENT_SOS), eq(RequestStatus.PENDING), any()))
+                .thenReturn(List.of(5));
+    }
+
+    @Test
+    void overdueUsesEightMinuteCutoff() {
+        dueForOverdue();
+        LocalDateTime before = LocalDateTime.now();
+        service.escalateOverdueToSupervisor();
+        ArgumentCaptor<LocalDateTime> cutoff = ArgumentCaptor.forClass(LocalDateTime.class);
+        verify(supportRequestRepository).findIdsDueForOverdueEscalation(any(), any(), cutoff.capture());
+        assertThat(cutoff.getValue()).isBetween(before.minusMinutes(8), LocalDateTime.now().minusMinutes(8));
+    }
+
+    @Test
+    void overdueNotifiesShiftEscalationContact() {
+        dueForOverdue();
+        User supervisor = User.builder().userId(20).build();
+        sos.setShift(DutyShift.builder().shiftId(1).escalationContact(supervisor).build());
+
+        assertThat(service.escalateOverdueToSupervisor()).isEqualTo(1);
+
+        assertThat(sos.getStatus()).isEqualTo(RequestStatus.OVERDUE);
+        assertThat(sos.getEscalatedToSupervisorAt()).isNotNull();
+        List<Notification> sent = savedNotifications();
+        assertThat(sent).extracting(Notification::getRecipientUser).containsExactly(supervisor);
+        assertThat(sent.getFirst().getType()).isEqualTo(NotificationType.OVERDUE_ESCALATION);
+        verify(staffPushService).pushSosEscalation(List.of(20), StaffPushService.Kind.SOS_OVERDUE_ESCALATION, 5);
+    }
+
+    @Test
+    void overdueWithoutShiftNotifiesAdmins() {
+        dueForOverdue();
+        when(dutyShiftRepository.findCovering(any())).thenReturn(List.of());
+        when(userRepository.findActiveByRoleAndStatus(UserRole.ADMIN, UserStatus.ACTIVE))
+                .thenReturn(List.of(User.builder().userId(1).build()));
+
+        service.escalateOverdueToSupervisor();
+
+        assertThat(savedNotifications()).hasSize(1);
+    }
+
+    @Test
+    void overdueSkipsWhenBackupNotYetNotifiedOrAcknowledged() {
+        dueForOverdue();
+        sos.setBackupNotifiedAt(null);
+        assertThat(service.escalateOverdueToSupervisor()).isZero();
+
+        sos.setBackupNotifiedAt(LocalDateTime.now());
+        sos.setStatus(RequestStatus.ACKNOWLEDGED);
+        assertThat(service.escalateOverdueToSupervisor()).isZero();
+        assertThat(sos.getEscalatedToSupervisorAt()).isNull();
+        verifyNoInteractions(notificationRepository, staffPushService);
     }
 }

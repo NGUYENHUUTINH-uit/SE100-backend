@@ -1,19 +1,11 @@
 package com.se100.se100backend.service.impl;
 
-import com.se100.se100backend.dto.sos.CounselorSosResponse;
-import com.se100.se100backend.entity.Counselor;
-import com.se100.se100backend.entity.RequestAction;
-import com.se100.se100backend.entity.SupportRequest;
-import com.se100.se100backend.entity.User;
-import com.se100.se100backend.enums.LogResult;
-import com.se100.se100backend.enums.RequestSource;
-import com.se100.se100backend.enums.RequestStatus;
+import com.se100.se100backend.dto.sos.*;
+import com.se100.se100backend.entity.*;
+import com.se100.se100backend.enums.*;
 import com.se100.se100backend.exception.AppException;
 import com.se100.se100backend.exception.ErrorCode;
-import com.se100.se100backend.repository.CounselorRepository;
-import com.se100.se100backend.repository.RequestActionRepository;
-import com.se100.se100backend.repository.SupportRequestRepository;
-import com.se100.se100backend.repository.SystemConfigRepository;
+import com.se100.se100backend.repository.*;
 import com.se100.se100backend.service.CounselorSosService;
 import com.se100.se100backend.service.SystemLogService;
 import lombok.RequiredArgsConstructor;
@@ -21,6 +13,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
+import java.util.Comparator;
 import java.util.List;
 
 @Service
@@ -29,20 +22,25 @@ public class CounselorSosServiceImpl implements CounselorSosService {
 
     static final String LOG_ACTION_ACKNOWLEDGE = "ACKNOWLEDGE_SOS";
     static final int DEFAULT_BACKUP_MINUTES = 3;
+    static final int DEFAULT_OVERDUE_MINUTES = 8;
 
     private final SupportRequestRepository supportRequestRepository;
     private final CounselorRepository counselorRepository;
     private final RequestActionRepository requestActionRepository;
     private final SystemConfigRepository systemConfigRepository;
     private final SystemLogService systemLogService;
+    private final CallLogRepository callLogRepository;
+    private final RequestHandoverRepository requestHandoverRepository;
+    private final UserRepository userRepository;
 
     @Override
     @Transactional(readOnly = true)
     public List<CounselorSosResponse> listActive(User counselor) {
-        int backupMinutes = backupMinutes();
+        Minutes minutes = minutes();
+        // SOS bấm nhầm vẫn hiện tới khi đóng: chuyên viên còn phải ghi kết quả và kết thúc
         return supportRequestRepository.findAllActiveBySourceWithDetails(RequestSource.STUDENT_SOS).stream()
-                .filter(r -> r.getStatus() != RequestStatus.CLOSED && !Boolean.TRUE.equals(r.getIsFalseSos()))
-                .map(r -> toResponse(r, counselor, backupMinutes))
+                .filter(r -> r.getStatus() != RequestStatus.CLOSED)
+                .map(r -> toResponse(r, counselor, minutes, false))
                 .toList();
     }
 
@@ -51,7 +49,7 @@ public class CounselorSosServiceImpl implements CounselorSosService {
     public CounselorSosResponse getDetail(User counselor, Integer requestId) {
         SupportRequest request = supportRequestRepository.findActiveByIdAndSourceWithDetails(requestId, RequestSource.STUDENT_SOS)
                 .orElseThrow(() -> new AppException(ErrorCode.REQUEST_NOT_FOUND));
-        return toResponse(request, counselor, backupMinutes());
+        return toResponse(request, counselor, minutes(), true);
     }
 
     @Override
@@ -97,22 +95,160 @@ public class CounselorSosServiceImpl implements CounselorSosService {
         systemLogService.log(counselorUser, LOG_ACTION_ACKNOWLEDGE, "SupportRequest", saved.getRequestId(),
                 LogResult.SUCCESS, "Tiếp nhận SOS " + saved.getRequestCode());
 
-        return toResponse(saved, counselorUser, backupMinutes());
+        return toResponse(saved, counselorUser, minutes(), true);
+    }
+
+    @Override
+    @Transactional
+    public CounselorSosResponse logStudentCall(User counselorUser, Integer requestId, SosCallRequest body) {
+        Owned o = lockOwned(counselorUser, requestId, "LOG_SOS_CALL");
+        callLogRepository.save(CallLog.builder()
+                .request(o.request())
+                .targetType(CallTarget.STUDENT)
+                .calledBy(o.counselor())
+                .calledAt(LocalDateTime.now())
+                .result(body.result())
+                .note(trimToNull(body.note()))
+                .build());
+        if (o.request().getStatus() == RequestStatus.ACKNOWLEDGED) {
+            o.request().setStatus(RequestStatus.IN_PROGRESS);
+        }
+        return respond(counselorUser, saveWithAction(o, counselorUser, "CALL_LOGGED", "LOG_SOS_CALL", "Kết quả: " + body.result(), body.note()));
+    }
+
+    @Override
+    @Transactional
+    public CounselorSosResponse handover(User counselorUser, Integer requestId, SosHandoverRequest body) {
+        Owned o = lockOwned(counselorUser, requestId, "HANDOVER_SOS");
+        Counselor target = counselorRepository.findById(body.toCounselorId())
+                .filter(c -> !c.getCounselorId().equals(o.counselor().getCounselorId()))
+                .filter(c -> c.getUser() != null && c.getUser().isActive())
+                .orElseThrow(() -> new AppException(ErrorCode.HANDOVER_TARGET_INVALID));
+        // Trigger trg_request_handover tự đổi AssignedTo trong DB; đặt lại trên entity cho khớp
+        requestHandoverRepository.saveAndFlush(RequestHandover.builder()
+                .request(o.request())
+                .fromCounselor(o.counselor())
+                .toCounselor(target)
+                .note(body.note().trim())
+                .build());
+        o.request().setAssignedTo(target);
+        return respond(counselorUser, saveWithAction(o, counselorUser, "HANDOVER", "HANDOVER_SOS", "Bàn giao cho " + target.getFullName(),
+                "Cho " + target.getFullName() + " — " + body.note().trim()));
+    }
+
+    @Override
+    @Transactional
+    public CounselorSosResponse markFalseSos(User counselorUser, Integer requestId, SosFalseRequest body) {
+        Owned o = lockOwned(counselorUser, requestId, "MARK_FALSE_SOS");
+        SupportRequest r = o.request();
+        if (Boolean.TRUE.equals(r.getIsFalseSos())) {
+            throw new AppException(ErrorCode.SOS_ALREADY_MARKED_FALSE);
+        }
+        r.setIsFalseSos(true);
+        r.setFalseSosReason(body.reason().trim());
+        r.setFalseSosMarkedBy(o.counselor());
+        r.setFalseSosMarkedAt(LocalDateTime.now());
+        return respond(counselorUser, saveWithAction(o, counselorUser, "FALSE_SOS_MARKED", "MARK_FALSE_SOS", "Đánh dấu bấm nhầm", body.reason()));
+    }
+
+    @Override
+    @Transactional
+    public CounselorSosResponse close(User counselorUser, Integer requestId, SosCloseRequest body) {
+        Owned o = lockOwned(counselorUser, requestId, "CLOSE_SOS");
+        if (!callLogRepository.existsByRequestRequestIdAndTargetType(requestId, CallTarget.STUDENT)) {
+            deny(counselorUser, "CLOSE_SOS", requestId, ErrorCode.CANNOT_CLOSE_WITHOUT_CALL_LOG.getMessage());
+            throw new AppException(ErrorCode.CANNOT_CLOSE_WITHOUT_CALL_LOG);
+        }
+        // Ghi hành động trước khi đóng: trigger trg_not_closed chặn ghi thêm vào sự kiện đã CLOSED
+        saveWithAction(o, counselorUser, "CLOSED", "CLOSE_SOS", "Kết thúc sự kiện", body.resolutionNote());
+        SupportRequest r = o.request();
+        r.setResolutionNote(body.resolutionNote().trim());
+        r.setStatus(RequestStatus.CLOSED);
+        r.setClosedBy(o.counselor());
+        r.setClosedAt(LocalDateTime.now());
+        return toResponse(supportRequestRepository.saveAndFlush(r), counselorUser, minutes(), false);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<SosCounselorOption> handoverCandidates(User counselorUser) {
+        List<Integer> activeIds = userRepository.findActiveByRoleAndStatus(UserRole.COUNSELOR, UserStatus.ACTIVE).stream()
+                .map(User::getUserId)
+                .filter(id -> !id.equals(counselorUser.getUserId()))
+                .toList();
+        return counselorRepository.findAllById(activeIds).stream()
+                .map(c -> new SosCounselorOption(c.getCounselorId(), c.getFullName()))
+                .sorted(Comparator.comparing(SosCounselorOption::fullName))
+                .toList();
+    }
+
+    private record Owned(Counselor counselor, SupportRequest request) {}
+
+    /** Khóa dòng và kiểm tra: là SOS, chưa đóng, người gọi đang phụ trách */
+    private Owned lockOwned(User counselorUser, Integer requestId, String logAction) {
+        Counselor counselor = counselorRepository.findById(counselorUser.getUserId())
+                .orElseThrow(() -> new AppException(ErrorCode.COUNSELOR_NOT_FOUND));
+        SupportRequest request = supportRequestRepository.findByIdForUpdate(requestId)
+                .filter(r -> r.getSource() == RequestSource.STUDENT_SOS)
+                .orElseThrow(() -> new AppException(ErrorCode.REQUEST_NOT_FOUND));
+        if (request.getStatus() == RequestStatus.CLOSED) {
+            deny(counselorUser, logAction, requestId, ErrorCode.EVENT_ALREADY_CLOSED.getMessage());
+            throw new AppException(ErrorCode.EVENT_ALREADY_CLOSED);
+        }
+        if (request.getAssignedTo() == null || !request.getAssignedTo().getCounselorId().equals(counselor.getCounselorId())) {
+            deny(counselorUser, logAction, requestId, ErrorCode.SOS_NOT_ASSIGNEE.getMessage());
+            throw new AppException(ErrorCode.SOS_NOT_ASSIGNEE);
+        }
+        return new Owned(counselor, request);
+    }
+
+    /** Lưu sự kiện, ghi Request_Actions (kèm ghi chú) và System_Logs (chỉ tóm tắt, không chứa ghi chú) */
+    private SupportRequest saveWithAction(Owned o, User counselorUser, String actionType, String logAction,
+                                          String logSummary, String actionNote) {
+        SupportRequest saved = supportRequestRepository.saveAndFlush(o.request());
+        requestActionRepository.save(RequestAction.builder()
+                .request(saved)
+                .actionType(actionType)
+                .note(trimToNull(actionNote))
+                .performedBy(o.counselor())
+                .build());
+        systemLogService.log(counselorUser, logAction, "SupportRequest", saved.getRequestId(),
+                LogResult.SUCCESS, logSummary + " " + saved.getRequestCode());
+        return saved;
+    }
+
+    private CounselorSosResponse respond(User viewer, SupportRequest saved) {
+        return toResponse(saved, viewer, minutes(), false);
+    }
+
+    private static String trimToNull(String s) {
+        return s == null || s.isBlank() ? null : s.trim();
     }
 
     private void deny(User counselorUser, Integer requestId, String note) {
-        systemLogService.log(counselorUser, LOG_ACTION_ACKNOWLEDGE, "SupportRequest", requestId, LogResult.DENIED, note);
+        deny(counselorUser, LOG_ACTION_ACKNOWLEDGE, requestId, note);
     }
 
-    private int backupMinutes() {
+    private void deny(User counselorUser, String action, Integer requestId, String note) {
+        systemLogService.log(counselorUser, action, "SupportRequest", requestId, LogResult.DENIED, note);
+    }
+
+    record Minutes(int backup, int overdue) {}
+
+    private Minutes minutes() {
         return systemConfigRepository.findById(SystemConfigRepository.CONFIG_ID)
-                .map(c -> c.getBackupEscalationMinutes())
-                .filter(m -> m != null && m > 0)
-                .orElse(DEFAULT_BACKUP_MINUTES);
+                .map(c -> new Minutes(positiveOr(c.getBackupEscalationMinutes(), DEFAULT_BACKUP_MINUTES),
+                        positiveOr(c.getOverdueMinutes(), DEFAULT_OVERDUE_MINUTES)))
+                .orElse(new Minutes(DEFAULT_BACKUP_MINUTES, DEFAULT_OVERDUE_MINUTES));
     }
 
-    private static CounselorSosResponse toResponse(SupportRequest r, User viewer, int backupMinutes) {
+    static int positiveOr(Integer value, int fallback) {
+        return value != null && value > 0 ? value : fallback;
+    }
+
+    private static CounselorSosResponse toResponse(SupportRequest r, User viewer, Minutes minutes, boolean withHistory) {
         Counselor assigned = r.getAssignedTo();
+        List<CallLog> calls = r.getCallLogs() == null ? List.of() : r.getCallLogs();
         return CounselorSosResponse.builder()
                 .requestId(r.getRequestId())
                 .requestCode(r.getRequestCode())
@@ -125,12 +261,27 @@ public class CounselorSosServiceImpl implements CounselorSosService {
                 .longitude(r.getLongitude())
                 .triggeredAt(r.getTriggeredAt())
                 .createdAt(r.getCreatedAt())
-                .backupDueAt(r.getCreatedAt() == null ? null : r.getCreatedAt().plusMinutes(backupMinutes))
+                .backupDueAt(r.getCreatedAt() == null ? null : r.getCreatedAt().plusMinutes(minutes.backup()))
+                .overdueDueAt(r.getCreatedAt() == null ? null : r.getCreatedAt().plusMinutes(minutes.overdue()))
+                .escalatedToSupervisorAt(r.getEscalatedToSupervisorAt())
+                .falseSos(Boolean.TRUE.equals(r.getIsFalseSos()))
+                .falseSosReason(r.getFalseSosReason())
+                .resolutionNote(r.getResolutionNote())
+                .closedAt(r.getClosedAt())
                 .backupNotifiedAt(r.getBackupNotifiedAt())
                 .acknowledgedAt(r.getAcknowledgedAt())
                 .assignedToId(assigned == null ? null : assigned.getCounselorId())
                 .assignedToName(assigned == null ? null : assigned.getFullName())
                 .assignedToMe(assigned != null && assigned.getCounselorId().equals(viewer.getUserId()))
+                .hasStudentCallLog(withHistory && calls.stream().anyMatch(c -> c.getTargetType() == CallTarget.STUDENT))
+                .callLogs(!withHistory ? null : calls.stream()
+                        .map(c -> new CounselorSosResponse.CallLogItem(c.getCallId(), c.getTargetType(), c.getResult(),
+                                c.getNote(), c.getCalledAt(), c.getCalledBy() == null ? null : c.getCalledBy().getFullName()))
+                        .toList())
+                .actions(!withHistory || r.getActions() == null ? null : r.getActions().stream()
+                        .map(a -> new CounselorSosResponse.ActionItem(a.getActionId(), a.getActionType(), a.getNote(),
+                                a.getPerformedAt(), a.getPerformedBy() == null ? null : a.getPerformedBy().getFullName()))
+                        .toList())
                 .build();
     }
 }

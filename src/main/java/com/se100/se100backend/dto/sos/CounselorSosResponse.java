@@ -4,7 +4,11 @@ import com.se100.se100backend.enums.RequestStatus;
 import lombok.*;
 import lombok.experimental.FieldDefaults;
 
+import com.se100.se100backend.enums.CallResult;
+import com.se100.se100backend.enums.CallTarget;
+
 import java.time.LocalDateTime;
+import java.util.List;
 
 /** Sự kiện SOS hiển thị trên web chuyên viên (FR-28, FR-29) */
 @Data
@@ -33,4 +37,23 @@ public class CounselorSosResponse {
     String assignedToName;
     /** Sự kiện do chính chuyên viên đang xem tiếp nhận */
     boolean assignedToMe;
+
+    /** Mốc leo thang giám sát nếu vẫn chưa ai nhận (createdAt + OverdueMinutes) */
+    LocalDateTime overdueDueAt;
+    LocalDateTime escalatedToSupervisorAt;
+    boolean falseSos;
+    String falseSosReason;
+    String resolutionNote;
+    LocalDateTime closedAt;
+    boolean hasStudentCallLog;
+
+    /** Chỉ có ở màn chi tiết; danh sách để null */
+    List<CallLogItem> callLogs;
+    List<ActionItem> actions;
+
+    public record CallLogItem(Integer callId, CallTarget targetType, CallResult result, String note,
+                              LocalDateTime calledAt, String calledByName) {}
+
+    public record ActionItem(Integer actionId, String actionType, String note, LocalDateTime performedAt,
+                             String performedByName) {}
 }

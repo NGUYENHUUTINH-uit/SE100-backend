@@ -24,11 +24,14 @@ import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
 
 import java.util.List;
 
 import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -83,5 +86,31 @@ class CounselorSosSecurityTest {
     @Test
     void anonymousUnauthorized() throws Exception {
         mockMvc.perform(get("/api/v1/counselor/sos")).andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void closeWithoutResolutionIsBadRequest() throws Exception {
+        mockMvc.perform(post("/api/v1/counselor/sos/5/close").with(as(UserRole.COUNSELOR))
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"resolutionNote\":\"  \"}"))
+                .andExpect(status().isBadRequest());
+        verify(sosService, never()).close(any(), any(), any());
+    }
+
+    @Test
+    void notAssigneeIsForbiddenWithCode() throws Exception {
+        when(sosService.logStudentCall(any(), eq(5), any())).thenThrow(new AppException(ErrorCode.SOS_NOT_ASSIGNEE));
+
+        mockMvc.perform(post("/api/v1/counselor/sos/5/calls").with(as(UserRole.COUNSELOR))
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"result\":\"ANSWERED\"}"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value(5010));
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = UserRole.class, names = {"STUDENT", "ADMIN", "CONTACT"})
+    void otherRolesCannotClose(UserRole role) throws Exception {
+        mockMvc.perform(post("/api/v1/counselor/sos/5/close").with(as(role))
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"resolutionNote\":\"x\"}"))
+                .andExpect(status().isForbidden());
     }
 }

@@ -74,6 +74,9 @@ public enum ErrorCode {
     PROFILE_NOT_FOUND(5007, "Không tìm thấy hồ sơ hỗ trợ", HttpStatus.NOT_FOUND),
     PROFILE_ACCESS_DENIED(5008, "Bạn không có quyền truy cập hồ sơ hỗ trợ này", HttpStatus.FORBIDDEN),
     STUDENT_PROFILE_ALREADY_EXISTS(5009, "Sinh viên đã có hồ sơ hỗ trợ đang hoạt động", HttpStatus.CONFLICT),
+    SOS_NOT_ASSIGNEE(5010, "Chỉ chuyên viên đang phụ trách mới được thao tác trên sự kiện này", HttpStatus.FORBIDDEN),
+    SOS_ALREADY_MARKED_FALSE(5011, "Sự kiện đã được đánh dấu bấm nhầm", HttpStatus.BAD_REQUEST),
+    HANDOVER_TARGET_INVALID(5012, "Người nhận bàn giao phải là một chuyên viên khác đang hoạt động", HttpStatus.BAD_REQUEST),
 
     // Lỗi Khảo sát tâm lý (60xx) - SE1-24, SE1-25, SE1-26
     SURVEY_NOT_FOUND(6001, "Không tìm thấy bộ khảo sát", HttpStatus.NOT_FOUND),
