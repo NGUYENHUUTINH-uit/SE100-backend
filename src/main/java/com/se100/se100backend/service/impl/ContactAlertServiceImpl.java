@@ -89,7 +89,17 @@ public class ContactAlertServiceImpl implements ContactAlertService {
 
         LocalDateTime now = LocalDateTime.now();
         if (alert.getRecipientAck() == null && !isAlertTerminal(alert)) {
-            alert.setRecipientAck(now);
+            if (alert.getSentAt() == null) {
+                alert.setSentAt(now);
+                if (alert.getExpiresAt() != null && !alert.getExpiresAt().isAfter(now)) {
+                    alert.setExpiresAt(now.plusMinutes(15));
+                }
+                if (alert.getDeliveryStatus() == DeliveryStatus.PENDING) {
+                    alert.setDeliveryStatus(DeliveryStatus.DELIVERED);
+                }
+            }
+            LocalDateTime ackTime = now.isBefore(alert.getSentAt()) ? alert.getSentAt() : now;
+            alert.setRecipientAck(ackTime);
             emergencyAlertRepository.save(alert);
         }
 
@@ -106,8 +116,18 @@ public class ContactAlertServiceImpl implements ContactAlertService {
         }
 
         LocalDateTime now = LocalDateTime.now();
+        if (alert.getSentAt() == null) {
+            alert.setSentAt(now);
+            if (alert.getExpiresAt() != null && !alert.getExpiresAt().isAfter(now)) {
+                alert.setExpiresAt(now.plusMinutes(15));
+            }
+            if (alert.getDeliveryStatus() == DeliveryStatus.PENDING) {
+                alert.setDeliveryStatus(DeliveryStatus.DELIVERED);
+            }
+        }
         if (alert.getRecipientAck() == null) {
-            alert.setRecipientAck(now);
+            LocalDateTime ackTime = now.isBefore(alert.getSentAt()) ? alert.getSentAt() : now;
+            alert.setRecipientAck(ackTime);
         }
 
         switch (action) {

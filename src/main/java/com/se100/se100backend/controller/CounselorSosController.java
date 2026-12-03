@@ -24,10 +24,13 @@ public class CounselorSosController {
 
     private final CounselorSosService sosService;
 
-    @Operation(summary = "Danh sách SOS chưa đóng (web gọi định kỳ)")
+    @Operation(summary = "Danh sách SOS (mặc định chưa đóng; includeClosed=true kèm các SOS đã đóng trong 24h)")
     @GetMapping
-    public ResponseEntity<ApiResponse<List<CounselorSosResponse>>> list(@AuthenticationPrincipal User counselor) {
-        return ResponseEntity.ok(ApiResponse.success(sosService.listActive(counselor)));
+    public ResponseEntity<ApiResponse<List<CounselorSosResponse>>> list(
+            @AuthenticationPrincipal User counselor,
+            @RequestParam(defaultValue = "false") boolean includeClosed) {
+        return ResponseEntity.ok(ApiResponse.success(
+                includeClosed ? sosService.listQueue(counselor, true) : sosService.listActive(counselor)));
     }
 
     @Operation(summary = "Chi tiết sự kiện SOS")

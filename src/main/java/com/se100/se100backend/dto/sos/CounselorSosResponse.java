@@ -6,6 +6,9 @@ import lombok.experimental.FieldDefaults;
 
 import com.se100.se100backend.enums.CallResult;
 import com.se100.se100backend.enums.CallTarget;
+import com.se100.se100backend.enums.DeliveryStatus;
+import com.se100.se100backend.enums.RecipientType;
+import com.se100.se100backend.enums.SharingBasis;
 
 import java.time.LocalDateTime;
 import java.util.List;
@@ -41,6 +44,7 @@ public class CounselorSosResponse {
     /** Mốc leo thang giám sát nếu vẫn chưa ai nhận (createdAt + OverdueMinutes) */
     LocalDateTime overdueDueAt;
     LocalDateTime escalatedToSupervisorAt;
+    boolean outOfHours;
     boolean falseSos;
     String falseSosReason;
     String resolutionNote;
@@ -50,10 +54,19 @@ public class CounselorSosResponse {
     /** Chỉ có ở màn chi tiết; danh sách để null */
     List<CallLogItem> callLogs;
     List<ActionItem> actions;
+    List<AlertItem> alerts;
+    List<UpdateItem> updates;
 
     public record CallLogItem(Integer callId, CallTarget targetType, CallResult result, String note,
                               LocalDateTime calledAt, String calledByName) {}
 
     public record ActionItem(Integer actionId, String actionType, String note, LocalDateTime performedAt,
                              String performedByName) {}
+
+    public record AlertItem(Integer alertId, RecipientType recipientType, Integer contactId, String recipientLabel,
+                            Integer priority, SharingBasis sharingBasis, boolean usedSchoolFallback,
+                            DeliveryStatus deliveryStatus, LocalDateTime sentAt, LocalDateTime recipientAck,
+                            Boolean canHelp) {}
+
+    public record UpdateItem(Integer updateId, String content, LocalDateTime createdAt) {}
 }

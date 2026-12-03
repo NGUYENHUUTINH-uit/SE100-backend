@@ -1,3 +1,4 @@
+
 package com.se100.se100backend.service.impl;
 
 import com.se100.se100backend.entity.*;
@@ -198,6 +199,7 @@ public class EmergencyAlertDispatchServiceImpl implements EmergencyAlertDispatch
         }
 
         LocalDateTime now = LocalDateTime.now();
+        User alertCreator = resolveAlertCreator(supportRequest);
         List<PreparedAlert> result = new ArrayList<>();
 
         for (EmergencyContact contact : eligibleContacts) {
@@ -215,7 +217,7 @@ public class EmergencyAlertDispatchServiceImpl implements EmergencyAlertDispatch
                         .sharingBasis(SharingBasis.CONSENT)
                         .deliveryStatus(DeliveryStatus.PENDING)
                         .expiresAt(now.plusMinutes(ALERT_TTL_MINUTES))
-                        .createdBy(supportRequest.getCreatedBy())
+                        .createdBy(alertCreator)
                         .build();
                 EmergencyAlert saved = emergencyAlertRepository.saveAndFlush(alert);
 
@@ -231,6 +233,25 @@ public class EmergencyAlertDispatchServiceImpl implements EmergencyAlertDispatch
             }
         }
         return result;
+    }
+
+    private User resolveAlertCreator(SupportRequest supportRequest) {
+        if (supportRequest.getAssignedTo() != null && supportRequest.getAssignedTo().getUser() != null) {
+            return supportRequest.getAssignedTo().getUser();
+        }
+        User creator = supportRequest.getCreatedBy();
+        if (creator != null && (creator.getRole() == UserRole.COUNSELOR || creator.getRole() == UserRole.ADMIN)) {
+            return creator;
+        }
+        List<User> counselors = userRepository.findActiveByRoleAndStatus(UserRole.COUNSELOR, UserStatus.ACTIVE);
+        if (counselors != null && !counselors.isEmpty()) {
+            return counselors.get(0);
+        }
+        List<User> admins = userRepository.findActiveByRoleAndStatus(UserRole.ADMIN, UserStatus.ACTIVE);
+        if (admins != null && !admins.isEmpty()) {
+            return admins.get(0);
+        }
+        return creator;
     }
 
     private void sendAndRecordOutcome(Integer requestId, PreparedAlert prepared) {
@@ -334,6 +355,7 @@ public class EmergencyAlertDispatchServiceImpl implements EmergencyAlertDispatch
                 .type(NotificationType.CONTACT_ALERT)
                 .status(NotificationStatus.FAILED)
                 .errorCode(errorCode)
+                .sentAt(LocalDateTime.now())
                 .build());
 
         systemLogService.log(

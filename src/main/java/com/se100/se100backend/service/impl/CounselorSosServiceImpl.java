@@ -36,19 +36,31 @@ public class CounselorSosServiceImpl implements CounselorSosService {
     @Override
     @Transactional(readOnly = true)
     public List<CounselorSosResponse> listActive(User counselor) {
+        return listQueue(counselor, false);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<CounselorSosResponse> listQueue(User counselor, boolean includeClosed) {
         Minutes minutes = minutes();
-        // SOS bấm nhầm vẫn hiện tới khi đóng: chuyên viên còn phải ghi kết quả và kết thúc
+        LocalDateTime closedSince = LocalDateTime.now().minusHours(24);
         return supportRequestRepository.findAllActiveBySourceWithDetails(RequestSource.STUDENT_SOS).stream()
-                .filter(r -> r.getStatus() != RequestStatus.CLOSED)
+                .filter(r -> r.getStatus() != RequestStatus.CLOSED
+                        || (includeClosed && !Boolean.TRUE.equals(r.getDeletedAt() != null)
+                            && (r.getClosedAt() == null || !r.getClosedAt().isBefore(closedSince))))
                 .map(r -> toResponse(r, counselor, minutes, false))
                 .toList();
     }
 
     @Override
-    @Transactional(readOnly = true)
+    @Transactional
     public CounselorSosResponse getDetail(User counselor, Integer requestId) {
         SupportRequest request = supportRequestRepository.findActiveByIdAndSourceWithDetails(requestId, RequestSource.STUDENT_SOS)
                 .orElseThrow(() -> new AppException(ErrorCode.REQUEST_NOT_FOUND));
+        if (counselor != null) {
+            systemLogService.log(counselor, "VIEW_SOS_DETAIL", "SupportRequest", requestId, LogResult.SUCCESS,
+                    "Xem chi tiết sự kiện SOS " + request.getRequestCode());
+        }
         return toResponse(request, counselor, minutes(), true);
     }
 
@@ -264,6 +276,7 @@ public class CounselorSosServiceImpl implements CounselorSosService {
                 .backupDueAt(r.getCreatedAt() == null ? null : r.getCreatedAt().plusMinutes(minutes.backup()))
                 .overdueDueAt(r.getCreatedAt() == null ? null : r.getCreatedAt().plusMinutes(minutes.overdue()))
                 .escalatedToSupervisorAt(r.getEscalatedToSupervisorAt())
+                .outOfHours(Boolean.TRUE.equals(r.getIsOutOfHours()))
                 .falseSos(Boolean.TRUE.equals(r.getIsFalseSos()))
                 .falseSosReason(r.getFalseSosReason())
                 .resolutionNote(r.getResolutionNote())
@@ -281,6 +294,34 @@ public class CounselorSosServiceImpl implements CounselorSosService {
                 .actions(!withHistory || r.getActions() == null ? null : r.getActions().stream()
                         .map(a -> new CounselorSosResponse.ActionItem(a.getActionId(), a.getActionType(), a.getNote(),
                                 a.getPerformedAt(), a.getPerformedBy() == null ? null : a.getPerformedBy().getFullName()))
+                        .toList())
+                .alerts(!withHistory || r.getAlerts() == null ? null : r.getAlerts().stream()
+                        .filter(a -> a.getDeletedAt() == null)
+                        .map(a -> {
+                            EmergencyContact c = a.getContact();
+                            String label = a.getRecipientType() == RecipientType.SCHOOL_FOCAL_POINT
+                                    ? "Đầu mối Phòng CTSV"
+                                    : (c == null ? "Người liên hệ khẩn cấp"
+                                    : (c.getRelationship() != null && !c.getRelationship().isBlank()
+                                    ? c.getRelationship() + " - " + c.getFullName()
+                                    : c.getFullName()));
+                            return new CounselorSosResponse.AlertItem(
+                                    a.getAlertId(),
+                                    a.getRecipientType(),
+                                    c == null ? null : c.getContactId(),
+                                    label,
+                                    c == null ? null : c.getPriority(),
+                                    a.getSharingBasis(),
+                                    Boolean.TRUE.equals(a.getUsedSchoolFallback()),
+                                    a.getDeliveryStatus(),
+                                    a.getSentAt(),
+                                    a.getRecipientAck(),
+                                    a.getCanHelp()
+                            );
+                        })
+                        .toList())
+                .updates(!withHistory || r.getUpdates() == null ? null : r.getUpdates().stream()
+                        .map(u -> new CounselorSosResponse.UpdateItem(u.getUpdateId(), u.getContent(), u.getCreatedAt()))
                         .toList())
                 .build();
     }

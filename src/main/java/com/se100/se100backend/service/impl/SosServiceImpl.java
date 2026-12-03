@@ -17,6 +17,7 @@ import com.se100.se100backend.exception.ErrorCode;
 import com.se100.se100backend.repository.EmergencyAlertRepository;
 import com.se100.se100backend.repository.EmergencyContactRepository;
 import com.se100.se100backend.repository.RequestUpdateRepository;
+import com.se100.se100backend.repository.ServiceHourRepository;
 import com.se100.se100backend.repository.StudentRepository;
 import com.se100.se100backend.repository.SupportRequestRepository;
 import com.se100.se100backend.service.SosService;
@@ -45,6 +46,7 @@ public class SosServiceImpl implements SosService {
     private final EmergencyContactRepository emergencyContactRepository;
     private final EmergencyAlertRepository emergencyAlertRepository;
     private final RequestUpdateRepository requestUpdateRepository;
+    private final ServiceHourRepository serviceHourRepository;
     private final SystemLogService systemLogService;
     private final ApplicationEventPublisher eventPublisher;
 
@@ -119,6 +121,7 @@ public class SosServiceImpl implements SosService {
                     .latitude(request.getLatitude())
                     .longitude(request.getLongitude())
                     .triggeredAt(clientTriggerTime)
+                    .isOutOfHours(isOutsideServiceHours(clientTriggerTime))
                     .contactPhone(student.getPhoneNumber())
                     .description("Tín hiệu khẩn cấp SOS từ ứng dụng sinh viên")
                     .build();
@@ -153,6 +156,22 @@ public class SosServiceImpl implements SosService {
         }
 
         throw new AppException(ErrorCode.DATA_CONFLICT, "Không thể tạo sự kiện SOS vào lúc này. Vui lòng thử lại.");
+    }
+
+    private boolean isOutsideServiceHours(LocalDateTime moment) {
+        if (serviceHourRepository == null || moment == null) {
+            return false;
+        }
+        List<com.se100.se100backend.entity.ServiceHour> hours = serviceHourRepository.findAllByOrderByDayOfWeekAsc();
+        if (hours == null || hours.isEmpty()) {
+            return false;
+        }
+        int dayOfWeek = moment.getDayOfWeek().getValue();
+        java.time.LocalTime time = moment.toLocalTime();
+        return hours.stream().noneMatch(h ->
+                h.getDayOfWeek().equals(dayOfWeek)
+                        && !time.isBefore(h.getOpenTime())
+                        && !time.isAfter(h.getCloseTime()));
     }
 
     @Override

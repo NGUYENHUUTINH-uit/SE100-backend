@@ -10,6 +10,11 @@ public interface CounselorSosService {
     /** SOS chưa đóng, mới nhất trước */
     List<CounselorSosResponse> listActive(User counselor);
 
+    /** Danh sách SOS, có thể kèm các sự kiện đã đóng trong 24 giờ gần nhất */
+    default List<CounselorSosResponse> listQueue(User counselor, boolean includeClosed) {
+        return listActive(counselor);
+    }
+
     /** Kèm nhật ký gọi và nhật ký hành động */
     CounselorSosResponse getDetail(User counselor, Integer requestId);
 
