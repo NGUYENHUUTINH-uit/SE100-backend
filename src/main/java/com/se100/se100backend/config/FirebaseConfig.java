@@ -14,12 +14,11 @@ import java.io.FileInputStream;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.Optional;
 
 /**
  * Cấu hình Firebase Admin SDK chỉ dùng cho FCM HTTP v1 (SE1-72).
  * Nếu thiếu biến môi trường FIREBASE_CREDENTIALS_PATH hoặc file chưa tồn tại (môi trường dev),
- * ứng dụng vẫn khởi động bình thường và trả về Optional.empty() để tầng dịch vụ ghi nhận FAILED an toàn.
+ * bean trả về null để Spring inject Optional.empty() vào FcmPushServiceImpl.
  */
 @Slf4j
 @Configuration
@@ -28,18 +27,18 @@ public class FirebaseConfig {
     private static final String APP_NAME = "se100-fcm";
 
     @Bean
-    public Optional<FirebaseMessaging> firebaseMessaging(
+    public FirebaseMessaging firebaseMessaging(
             @Value("${app.firebase.credentials-path:}") String credentialsPath
     ) {
         if (!StringUtils.hasText(credentialsPath)) {
             log.warn("[FCM] Chưa cấu hình FIREBASE_CREDENTIALS_PATH. Chế độ gửi FCM sẽ ở trạng thái chưa sẵn sàng (FAILED).");
-            return Optional.empty();
+            return null;
         }
 
         Path path = Path.of(credentialsPath.trim());
         if (!Files.exists(path) || !Files.isRegularFile(path)) {
             log.warn("[FCM] Không tìm thấy file credentials tại đường dẫn đã cấu hình. Chế độ gửi FCM tạm vô hiệu.");
-            return Optional.empty();
+            return null;
         }
 
         try (FileInputStream serviceAccount = new FileInputStream(path.toFile())) {
@@ -55,10 +54,10 @@ public class FirebaseConfig {
                     APP_NAME
             );
             log.info("[FCM] Đã khởi tạo FirebaseMessaging (HTTP v1) thành công.");
-            return Optional.of(FirebaseMessaging.getInstance(app));
+            return FirebaseMessaging.getInstance(app);
         } catch (IOException ex) {
             log.warn("[FCM] Không đọc được file credentials Firebase: {}. Chế độ gửi FCM tạm vô hiệu.", ex.getMessage());
-            return Optional.empty();
+            return null;
         }
     }
 }

@@ -355,6 +355,7 @@ public class EmergencyAlertDispatchServiceImpl implements EmergencyAlertDispatch
                 .type(NotificationType.CONTACT_ALERT)
                 .status(NotificationStatus.FAILED)
                 .errorCode(errorCode)
+                .sentAt(LocalDateTime.now())
                 .build());
 
         systemLogService.log(
