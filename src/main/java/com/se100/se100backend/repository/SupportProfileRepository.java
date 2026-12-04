@@ -59,5 +59,25 @@ public interface SupportProfileRepository extends JpaRepository<SupportProfile, 
         return list.isEmpty() ? Optional.empty() : Optional.of(list.get(0));
     }
 
+    @Query("""
+            SELECT p FROM SupportProfile p
+            JOIN FETCH p.student s
+            JOIN FETCH p.assignedCounselor c
+            WHERE s.studentId = :studentId
+            ORDER BY CASE WHEN p.status = :activeStatus THEN 0 ELSE 1 END ASC,
+                     p.receivedDate DESC,
+                     p.profileId DESC
+            """)
+    List<SupportProfile> findAllByStudentIdWithDetailsOrderByActiveFirst(
+            @Param("studentId") Integer studentId,
+            @Param("activeStatus") ProfileStatus activeStatus
+    );
+
+    default Optional<SupportProfile> findLatestByStudentId(Integer studentId) {
+        List<SupportProfile> list = findAllByStudentIdWithDetailsOrderByActiveFirst(
+                studentId, ProfileStatus.IN_PROGRESS);
+        return list.isEmpty() ? Optional.empty() : Optional.of(list.get(0));
+    }
+
     boolean existsByStudentStudentIdAndStatus(Integer studentId, ProfileStatus status);
 }

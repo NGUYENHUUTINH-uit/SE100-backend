@@ -95,18 +95,20 @@ class StudentSupportProfileServiceImplTest {
     @Test
     void getActiveProfile_noActiveProfile_returnsEmpty() {
         when(studentRepository.findById(201)).thenReturn(Optional.of(student));
-        when(supportProfileRepository.findFirstActiveByStudentId(201)).thenReturn(Optional.empty());
+        when(counselingSessionRepository.findAllActiveByStudentId(201)).thenReturn(Collections.emptyList());
+        when(supportProfileRepository.findLatestByStudentId(201)).thenReturn(Optional.empty());
 
         StudentActiveSupportProfileResponse resp = service.getActiveProfile(studentUser);
 
         assertThat(resp.isHasActiveProfile()).isFalse();
+        assertThat(resp.getStatus()).isNull();
         assertThat(resp.getGuidances()).isEmpty();
     }
 
     @Test
     void getActiveProfile_hasActiveProfileWithGuidances_returnsMappedGuidances() {
         when(studentRepository.findById(201)).thenReturn(Optional.of(student));
-        when(supportProfileRepository.findFirstActiveByStudentId(201)).thenReturn(Optional.of(profile));
+        when(supportProfileRepository.findLatestByStudentId(201)).thenReturn(Optional.of(profile));
 
         CounselingSession session = CounselingSession.builder()
                 .sessionId(301)
@@ -134,5 +136,59 @@ class StudentSupportProfileServiceImplTest {
         assertThat(resp.getGuidances()).hasSize(1);
         assertThat(resp.getGuidances().get(0).getAdviceText()).isEqualTo("Thực hiện bài tập thở 4-7-8 trước khi ngủ.");
         assertThat(resp.getGuidances().get(0).getNextAppointmentInfo()).isEqualTo("25/10/2026 09:30");
+    }
+
+    @Test
+    void getActiveProfile_closedProfile_preservesGuidancesAndReturnsCompletedStatus() {
+        SupportProfile closedProfile = SupportProfile.builder()
+                .profileId(501)
+                .student(student)
+                .assignedCounselor(counselor)
+                .receivedDate(LocalDate.of(2026, 10, 15))
+                .status(ProfileStatus.CLOSED)
+                .summary("Sinh viên đã ổn định tâm lý.")
+                .build();
+
+        CounselingSession session = CounselingSession.builder()
+                .sessionId(301)
+                .sessionTime(LocalDateTime.of(2026, 10, 18, 14, 0))
+                .student(student)
+                .profile(closedProfile)
+                .build();
+
+        SessionNoteVersion v2 = SessionNoteVersion.builder()
+                .versionId(402)
+                .session(session)
+                .version(2)
+                .content("Ghi chú bí mật v2 không được lộ")
+                .assessment("Nhận định chuyên môn bí mật v2")
+                .sharedInstructions("Duy trì nhật ký giấc ngủ mỗi tối.")
+                .nextAppointmentDate(LocalDateTime.of(2026, 11, 1, 9, 0))
+                .build();
+        SessionNoteVersion v1 = SessionNoteVersion.builder()
+                .versionId(401)
+                .session(session)
+                .version(1)
+                .content("Ghi chú bí mật v1")
+                .assessment("Nhận định bí mật v1")
+                .sharedInstructions("Hướng dẫn cũ v1")
+                .build();
+
+        when(studentRepository.findById(201)).thenReturn(Optional.of(student));
+        when(supportProfileRepository.findLatestByStudentId(201)).thenReturn(Optional.of(closedProfile));
+        when(counselingSessionRepository.findAllActiveByStudentId(201)).thenReturn(List.of(session));
+        when(sessionNoteVersionRepository.findAllBySessionIdsWithDetails(List.of(301))).thenReturn(List.of(v2, v1));
+
+        StudentActiveSupportProfileResponse resp = service.getActiveProfile(studentUser);
+
+        assertThat(resp.isHasActiveProfile()).isFalse();
+        assertThat(resp.getProfileId()).isEqualTo(501);
+        assertThat(resp.getCounselorName()).isEqualTo("ThS. Trần Thị Mai");
+        assertThat(resp.getAssignedDate()).isEqualTo("15/10/2026");
+        assertThat(resp.getStatus()).isEqualTo("Đã hoàn thành");
+        assertThat(resp.getGuidances()).hasSize(1);
+        assertThat(resp.getGuidances().get(0).isShared()).isTrue();
+        assertThat(resp.getGuidances().get(0).getAdviceText()).isEqualTo("Duy trì nhật ký giấc ngủ mỗi tối.");
+        assertThat(resp.getGuidances().get(0).getNextAppointmentInfo()).isEqualTo("01/11/2026 09:00");
     }
 }
