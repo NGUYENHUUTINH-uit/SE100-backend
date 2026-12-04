@@ -11,6 +11,7 @@ import com.se100.se100backend.entity.Student;
 import com.se100.se100backend.entity.User;
 import com.se100.se100backend.enums.AppointmentStatus;
 import com.se100.se100backend.enums.LogResult;
+import com.se100.se100backend.event.AppointmentStatusChangedEvent;
 import com.se100.se100backend.exception.AppException;
 import com.se100.se100backend.exception.ErrorCode;
 import com.se100.se100backend.repository.AppointmentRepository;
@@ -19,6 +20,7 @@ import com.se100.se100backend.service.AppointmentExpirationService;
 import com.se100.se100backend.service.CounselorAppointmentService;
 import com.se100.se100backend.service.SystemLogService;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -39,6 +41,7 @@ public class CounselorAppointmentServiceImpl implements CounselorAppointmentServ
     private final CounselorRepository counselorRepository;
     private final AppointmentExpirationService appointmentExpirationService;
     private final SystemLogService systemLogService;
+    private final ApplicationEventPublisher eventPublisher;
 
     @Override
     @Transactional
@@ -74,6 +77,7 @@ public class CounselorAppointmentServiceImpl implements CounselorAppointmentServ
 
         Appointment saved = saveWithConstraintTranslation(appointment);
         systemLogService.log(counselorUser, ACTION_CONFIRM, "Appointments", saved.getAppointmentId(), LogResult.SUCCESS, null);
+        publishStatusChangedEvent(saved, AppointmentStatusChangedEvent.Action.CONFIRMED);
         return toResponse(saved, counselor.getCounselorId());
     }
 
@@ -101,6 +105,7 @@ public class CounselorAppointmentServiceImpl implements CounselorAppointmentServ
 
         Appointment saved = saveWithConstraintTranslation(appointment);
         systemLogService.log(counselorUser, ACTION_KEEP, "Appointments", saved.getAppointmentId(), LogResult.SUCCESS, null);
+        publishStatusChangedEvent(saved, AppointmentStatusChangedEvent.Action.KEPT);
         return toResponse(saved, counselor.getCounselorId());
     }
 
@@ -130,6 +135,7 @@ public class CounselorAppointmentServiceImpl implements CounselorAppointmentServ
 
         Appointment saved = saveWithConstraintTranslation(appointment);
         systemLogService.log(counselorUser, ACTION_REJECT, "Appointments", saved.getAppointmentId(), LogResult.SUCCESS, trimmedReason);
+        publishStatusChangedEvent(saved, AppointmentStatusChangedEvent.Action.REJECTED);
         return toResponse(saved, counselor.getCounselorId());
     }
 
@@ -191,6 +197,25 @@ public class CounselorAppointmentServiceImpl implements CounselorAppointmentServ
         } catch (DataIntegrityViolationException ex) {
             throw StudentAppointmentServiceImpl.translate(ex);
         }
+    }
+
+    private void publishStatusChangedEvent(Appointment appointment, AppointmentStatusChangedEvent.Action action) {
+        Student student = appointment.getStudent();
+        if (student == null || appointment.getAppointmentId() == null) {
+            return;
+        }
+        Integer studentUserId = student.getUser() != null && student.getUser().getUserId() != null
+                ? student.getUser().getUserId()
+                : student.getStudentId();
+        if (studentUserId == null) {
+            return;
+        }
+        eventPublisher.publishEvent(new AppointmentStatusChangedEvent(
+                appointment.getAppointmentId(),
+                studentUserId,
+                action,
+                appointment.getStartTime()
+        ));
     }
 
     static CounselorAppointmentResponse toResponse(Appointment ap, Integer currentCounselorId) {

@@ -7,6 +7,7 @@ import com.se100.se100backend.enums.AppointmentStatus;
 import com.se100.se100backend.enums.LogResult;
 import com.se100.se100backend.enums.UserRole;
 import com.se100.se100backend.enums.UserStatus;
+import com.se100.se100backend.event.AppointmentStatusChangedEvent;
 import com.se100.se100backend.exception.AppException;
 import com.se100.se100backend.exception.ErrorCode;
 import com.se100.se100backend.repository.AppointmentRepository;
@@ -15,6 +16,7 @@ import com.se100.se100backend.service.AppointmentExpirationService;
 import com.se100.se100backend.service.SystemLogService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
 
 import java.sql.SQLException;
@@ -33,6 +35,7 @@ class CounselorAppointmentServiceImplTest {
     private CounselorRepository counselorRepository;
     private AppointmentExpirationService appointmentExpirationService;
     private SystemLogService systemLogService;
+    private ApplicationEventPublisher eventPublisher;
     private CounselorAppointmentServiceImpl service;
 
     private final User counselorUser = User.builder().userId(7).role(UserRole.COUNSELOR).status(UserStatus.ACTIVE).build();
@@ -50,8 +53,9 @@ class CounselorAppointmentServiceImplTest {
         counselorRepository = mock(CounselorRepository.class);
         appointmentExpirationService = mock(AppointmentExpirationService.class);
         systemLogService = mock(SystemLogService.class);
+        eventPublisher = mock(ApplicationEventPublisher.class);
         service = new CounselorAppointmentServiceImpl(
-                appointmentRepository, counselorRepository, appointmentExpirationService, systemLogService);
+                appointmentRepository, counselorRepository, appointmentExpirationService, systemLogService, eventPublisher);
 
         primaryCounselor = Counselor.builder().counselorId(7).user(counselorUser).fullName("ThS. Trần Minh Tâm").build();
         substituteCounselor = Counselor.builder().counselorId(8).user(substituteUser).fullName("ThS. Lê Hoàng").build();
