@@ -70,6 +70,16 @@ public class StudentContactController {
         return ResponseEntity.ok(ApiResponse.success("Đã thu hồi lời mời", null));
     }
 
+    @Operation(summary = "Xóa người liên hệ (đã chấp nhận hoặc lời mời đang chờ)",
+            description = "Người đã chấp nhận: thu hồi quyền nhận cảnh báo, hủy cảnh báo đang chờ gửi rồi xóa. "
+                    + "Lời mời đang chờ: thu hồi lời mời. Sau khi xóa, sinh viên có thể mời người khác vào vị trí ưu tiên này.")
+    @DeleteMapping("/{contactId}")
+    public ResponseEntity<ApiResponse<Void>> remove(@AuthenticationPrincipal User student,
+                                                    @PathVariable Integer contactId) {
+        sharingPermissionService.removeContact(student, contactId);
+        return ResponseEntity.ok(ApiResponse.success("Đã xóa người liên hệ", null));
+    }
+
     @Operation(summary = "Bật / tắt quyền nhận cảnh báo SOS của một người liên hệ đã chấp nhận lời mời",
             description = "Mỗi lần đổi trạng thái được ghi vào lịch sử. Tắt quyền thì các cảnh báo đang chờ gửi tới người này bị hủy (FR-08, FR-09).")
     @PutMapping("/{contactId}/alert-permission")

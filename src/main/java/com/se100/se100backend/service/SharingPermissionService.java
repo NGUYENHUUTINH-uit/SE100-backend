@@ -19,6 +19,13 @@ public interface SharingPermissionService {
      */
     ContactInvitationResponse setAlertPermission(User student, Integer contactId, boolean enabled);
 
+    /**
+     * UC-LH01 (SE1-20): sinh viên xóa một người liên hệ.
+     * Lời mời đang chờ: thu hồi như {@code DELETE /invitations/{id}}.
+     * Người đã chấp nhận: thu hồi quyền nhận cảnh báo (ghi Consent_History, hủy cảnh báo đang chờ) rồi xóa mềm.
+     */
+    void removeContact(User student, Integer contactId);
+
     /** Lịch sử cấp / thu hồi quyền của một người liên hệ, mới nhất trước */
     List<ConsentHistoryResponse> history(User student, Integer contactId);
 

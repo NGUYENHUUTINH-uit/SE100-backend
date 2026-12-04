@@ -16,6 +16,7 @@ import com.se100.se100backend.repository.ConsentHistoryRepository;
 import com.se100.se100backend.repository.EmergencyAlertRepository;
 import com.se100.se100backend.repository.EmergencyContactRepository;
 import com.se100.se100backend.repository.StudentRepository;
+import com.se100.se100backend.service.ContactInvitationService;
 import com.se100.se100backend.service.SharingPermissionService;
 import com.se100.se100backend.service.SystemLogService;
 import lombok.RequiredArgsConstructor;
@@ -32,6 +33,7 @@ public class SharingPermissionServiceImpl implements SharingPermissionService {
 
     static final String ACTION_GRANT = "CONTACT_ALERT_GRANT";
     static final String ACTION_REVOKE = "CONTACT_ALERT_REVOKE";
+    static final String ACTION_REMOVE = "CONTACT_REMOVE";
     private static final String TARGET = "Emergency_Contacts";
 
     private final EmergencyContactRepository contactRepository;
@@ -39,6 +41,7 @@ public class SharingPermissionServiceImpl implements SharingPermissionService {
     private final EmergencyAlertRepository emergencyAlertRepository;
     private final StudentRepository studentRepository;
     private final SystemLogService systemLogService;
+    private final ContactInvitationService contactInvitationService;
 
     @Override
     @Transactional
@@ -75,6 +78,37 @@ public class SharingPermissionServiceImpl implements SharingPermissionService {
         }
         systemLogService.log(studentUser, enabled ? ACTION_GRANT : ACTION_REVOKE, TARGET, contactId, LogResult.SUCCESS, note);
         return toResponse(contact);
+    }
+
+    @Override
+    @Transactional
+    public void removeContact(User studentUser, Integer contactId) {
+        EmergencyContact contact = findContactOfStudent(studentUser, contactId);
+
+        // Lời mời chưa được chấp nhận: dùng đúng luồng thu hồi lời mời đã có
+        if (!contact.isAccepted()) {
+            contactInvitationService.revoke(studentUser, contactId);
+            return;
+        }
+
+        LocalDateTime now = LocalDateTime.now();
+        String note = null;
+        if (Boolean.TRUE.equals(contact.getAlertPermission())) {
+            // Xóa người liên hệ = thu hồi luôn quyền nhận cảnh báo (FR-09), giữ dấu vết trong Consent_History
+            contact.setAlertPermission(false);
+            consentHistoryRepository.save(ConsentHistory.builder()
+                    .contact(contact)
+                    .student(studentRepository.getReferenceById(studentUser.getUserId()))
+                    .action(ConsentAction.REVOKED)
+                    .actionBy(studentUser)
+                    .build());
+            int cancelled = emergencyAlertRepository.cancelPendingForContact(
+                    contactId, DeliveryStatus.PENDING, DeliveryStatus.CANCELLED, now);
+            note = "cancelledPendingAlerts=" + cancelled;
+        }
+        // Xóa mềm: giải phóng thứ tự ưu tiên và số điện thoại cho lời mời mới, giữ lịch sử cảnh báo cũ
+        contact.setDeletedAt(now);
+        systemLogService.log(studentUser, ACTION_REMOVE, TARGET, contactId, LogResult.SUCCESS, note);
     }
 
     @Override
