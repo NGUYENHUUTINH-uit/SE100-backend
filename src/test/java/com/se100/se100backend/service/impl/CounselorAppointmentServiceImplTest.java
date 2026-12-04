@@ -16,6 +16,7 @@ import com.se100.se100backend.service.AppointmentExpirationService;
 import com.se100.se100backend.service.SystemLogService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
 
@@ -146,6 +147,12 @@ class CounselorAppointmentServiceImplTest {
         assertThat(resp.getStatus()).isEqualTo(AppointmentStatus.CONFIRMED);
         verify(systemLogService).log(counselorUser, CounselorAppointmentServiceImpl.ACTION_CONFIRM,
                 "Appointments", 100, LogResult.SUCCESS, null);
+        ArgumentCaptor<AppointmentStatusChangedEvent> eventCaptor =
+                ArgumentCaptor.forClass(AppointmentStatusChangedEvent.class);
+        verify(eventPublisher).publishEvent(eventCaptor.capture());
+        assertThat(eventCaptor.getValue().getAppointmentId()).isEqualTo(100);
+        assertThat(eventCaptor.getValue().getStudentUserId()).isEqualTo(10);
+        assertThat(eventCaptor.getValue().getAction()).isEqualTo(AppointmentStatusChangedEvent.Action.CONFIRMED);
     }
 
     @Test
@@ -161,6 +168,7 @@ class CounselorAppointmentServiceImplTest {
         Appointment apPending = buildAppointment(AppointmentStatus.PENDING, LocalDateTime.now().plusDays(1));
         when(appointmentRepository.findByIdWithCounselorDetails(100)).thenReturn(Optional.of(apPending));
         assertError(() -> service.confirm(substituteUser, 100), ErrorCode.APPOINTMENT_ACCESS_DENIED);
+        verifyNoInteractions(eventPublisher);
     }
 
     @Test
@@ -176,6 +184,10 @@ class CounselorAppointmentServiceImplTest {
         assertThat(resp.getStatus()).isEqualTo(AppointmentStatus.CONFIRMED);
         verify(systemLogService).log(counselorUser, CounselorAppointmentServiceImpl.ACTION_KEEP,
                 "Appointments", 100, LogResult.SUCCESS, null);
+        ArgumentCaptor<AppointmentStatusChangedEvent> eventCaptor =
+                ArgumentCaptor.forClass(AppointmentStatusChangedEvent.class);
+        verify(eventPublisher).publishEvent(eventCaptor.capture());
+        assertThat(eventCaptor.getValue().getAction()).isEqualTo(AppointmentStatusChangedEvent.Action.KEPT);
 
         ap.setStatus(AppointmentStatus.RESCHEDULE_REQUESTED);
         when(appointmentRepository.saveAndFlush(any())).thenThrow(
@@ -208,6 +220,10 @@ class CounselorAppointmentServiceImplTest {
         assertThat(resp.getCancelledByRole()).isEqualTo(UserRole.COUNSELOR);
         verify(systemLogService).log(counselorUser, CounselorAppointmentServiceImpl.ACTION_REJECT,
                 "Appointments", 100, LogResult.SUCCESS, "Trùng lịch công tác");
+        ArgumentCaptor<AppointmentStatusChangedEvent> rejectCaptor =
+                ArgumentCaptor.forClass(AppointmentStatusChangedEvent.class);
+        verify(eventPublisher).publishEvent(rejectCaptor.capture());
+        assertThat(rejectCaptor.getValue().getAction()).isEqualTo(AppointmentStatusChangedEvent.Action.REJECTED);
 
         assertError(() -> service.reject(counselorUser, 100, RejectAppointmentRequest.builder().reason("x").build()),
                 ErrorCode.APPOINTMENT_STATUS_INVALID);
@@ -232,6 +248,7 @@ class CounselorAppointmentServiceImplTest {
         assertThat(resp.getStatus()).isEqualTo(AppointmentStatus.NO_SHOW);
         verify(systemLogService).log(counselorUser, CounselorAppointmentServiceImpl.ACTION_NO_SHOW,
                 "Appointments", 100, LogResult.SUCCESS, null);
+        verifyNoInteractions(eventPublisher);
 
         Appointment future = buildAppointment(AppointmentStatus.CONFIRMED, LocalDateTime.now().plusHours(2));
         when(appointmentRepository.findByIdWithCounselorDetails(100)).thenReturn(Optional.of(future));
