@@ -16,6 +16,7 @@ import com.se100.se100backend.repository.ConsentHistoryRepository;
 import com.se100.se100backend.repository.EmergencyAlertRepository;
 import com.se100.se100backend.repository.EmergencyContactRepository;
 import com.se100.se100backend.repository.StudentRepository;
+import com.se100.se100backend.service.ContactInvitationService;
 import com.se100.se100backend.service.SystemLogService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -36,6 +37,7 @@ class SharingPermissionServiceImplTest {
     private EmergencyAlertRepository emergencyAlertRepository;
     private StudentRepository studentRepository;
     private SystemLogService systemLogService;
+    private ContactInvitationService contactInvitationService;
     private SharingPermissionServiceImpl service;
 
     private final User studentUser = User.builder().userId(10).username("sv01").role(UserRole.STUDENT).status(UserStatus.ACTIVE).build();
@@ -49,8 +51,9 @@ class SharingPermissionServiceImplTest {
         emergencyAlertRepository = mock(EmergencyAlertRepository.class);
         studentRepository = mock(StudentRepository.class);
         systemLogService = mock(SystemLogService.class);
+        contactInvitationService = mock(ContactInvitationService.class);
         service = new SharingPermissionServiceImpl(contactRepository, consentHistoryRepository,
-                emergencyAlertRepository, studentRepository, systemLogService);
+                emergencyAlertRepository, studentRepository, systemLogService, contactInvitationService);
         when(studentRepository.getReferenceById(10)).thenReturn(student);
     }
 
@@ -151,5 +154,60 @@ class SharingPermissionServiceImplTest {
         assertThat(service.canReceiveAlerts(lockedContact)).isFalse();
 
         assertThat(service.canReceiveAlerts(null)).isFalse();
+    }
+
+    // ---------------------------------------------------------------- removeContact (SE1-20)
+
+    @Test
+    void remove_acceptedWithPermission_revokesCancelsAlertsAndSoftDeletes() {
+        EmergencyContact contact = contact(5, student, contactUser, true);
+        when(emergencyAlertRepository.cancelPendingForContact(eq(5), eq(DeliveryStatus.PENDING),
+                eq(DeliveryStatus.CANCELLED), any())).thenReturn(1);
+
+        service.removeContact(studentUser, 5);
+
+        assertThat(contact.getAlertPermission()).isFalse();
+        assertThat(contact.getDeletedAt()).isNotNull();
+        ArgumentCaptor<ConsentHistory> history = ArgumentCaptor.forClass(ConsentHistory.class);
+        verify(consentHistoryRepository).save(history.capture());
+        assertThat(history.getValue().getAction()).isEqualTo(ConsentAction.REVOKED);
+        verify(systemLogService).log(studentUser, SharingPermissionServiceImpl.ACTION_REMOVE, "Emergency_Contacts", 5,
+                LogResult.SUCCESS, "cancelledPendingAlerts=1");
+        verify(contactInvitationService, never()).revoke(any(), any());
+    }
+
+    @Test
+    void remove_acceptedWithoutPermission_onlySoftDeletes() {
+        EmergencyContact contact = contact(5, student, contactUser, false);
+
+        service.removeContact(studentUser, 5);
+
+        assertThat(contact.getDeletedAt()).isNotNull();
+        verify(consentHistoryRepository, never()).save(any());
+        verify(emergencyAlertRepository, never()).cancelPendingForContact(any(), any(), any(), any());
+        verify(systemLogService).log(studentUser, SharingPermissionServiceImpl.ACTION_REMOVE, "Emergency_Contacts", 5,
+                LogResult.SUCCESS, null);
+    }
+
+    @Test
+    void remove_pendingInvitation_delegatesToRevoke() {
+        EmergencyContact contact = contact(6, student, null, false);
+
+        service.removeContact(studentUser, 6);
+
+        verify(contactInvitationService).revoke(studentUser, 6);
+        assertThat(contact.getDeletedAt()).isNull(); // revoke tự xóa mềm, service này không đụng vào
+        verify(systemLogService, never()).log(any(), eq(SharingPermissionServiceImpl.ACTION_REMOVE), any(), any(), any(), any());
+    }
+
+    @Test
+    void remove_rejectsContactOfAnotherStudentOrMissing() {
+        Student other = Student.builder().studentId(99).build();
+        contact(7, other, contactUser, true);
+        when(contactRepository.findById(8)).thenReturn(Optional.empty());
+
+        assertError(() -> service.removeContact(studentUser, 7), ErrorCode.CONTACT_NOT_FOUND);
+        assertError(() -> service.removeContact(studentUser, 8), ErrorCode.CONTACT_NOT_FOUND);
+        verify(contactInvitationService, never()).revoke(any(), any());
     }
 }

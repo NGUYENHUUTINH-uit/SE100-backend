@@ -32,6 +32,7 @@ import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
@@ -126,6 +127,20 @@ class ContactInvitationSecurityTest {
         mockMvc.perform(put("/api/v1/students/me/contacts/5/alert-permission").with(as(role))
                         .contentType(MediaType.APPLICATION_JSON).content("{\"enabled\":true}"))
                 .andExpect(status().isForbidden());
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = UserRole.class, names = {"CONTACT", "COUNSELOR", "ADMIN"})
+    void onlyStudentsCanRemoveContacts(UserRole role) throws Exception {
+        mockMvc.perform(delete("/api/v1/students/me/contacts/5").with(as(role)))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void studentCanRemoveContact() throws Exception {
+        mockMvc.perform(delete("/api/v1/students/me/contacts/5").with(as(UserRole.STUDENT)))
+                .andExpect(status().isOk());
+        org.mockito.Mockito.verify(sharingPermissionService).removeContact(any(), eq(5));
     }
 
     @Test
