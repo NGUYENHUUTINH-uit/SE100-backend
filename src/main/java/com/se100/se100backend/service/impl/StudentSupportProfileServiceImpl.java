@@ -21,7 +21,6 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -46,17 +45,7 @@ public class StudentSupportProfileServiceImpl implements StudentSupportProfileSe
         Student student = studentRepository.findById(studentUser.getUserId())
                 .orElseThrow(() -> new AppException(ErrorCode.STUDENT_NOT_FOUND));
 
-        Optional<SupportProfile> profileOpt = supportProfileRepository.findFirstActiveByStudentId(student.getStudentId());
-        if (profileOpt.isEmpty()) {
-            return StudentActiveSupportProfileResponse.builder()
-                    .hasActiveProfile(false)
-                    .guidances(Collections.emptyList())
-                    .build();
-        }
-
-        SupportProfile profile = profileOpt.get();
-
-        // Lấy danh sách hướng dẫn tham vấn được chia sẻ (US18)
+        // Luôn lấy danh sách hướng dẫn tham vấn được chia sẻ (US18, FR-24) ngay cả khi hồ sơ đã đóng (CLOSED)
         List<CounselingSession> sessions = counselingSessionRepository.findAllActiveByStudentId(student.getStudentId());
         List<Integer> sessionIds = sessions.stream().map(CounselingSession::getSessionId).toList();
 
@@ -84,12 +73,23 @@ public class StudentSupportProfileServiceImpl implements StudentSupportProfileSe
             }
         }
 
+        Optional<SupportProfile> profileOpt = supportProfileRepository.findLatestByStudentId(student.getStudentId());
+        if (profileOpt.isEmpty()) {
+            return StudentActiveSupportProfileResponse.builder()
+                    .hasActiveProfile(false)
+                    .guidances(guidances)
+                    .build();
+        }
+
+        SupportProfile profile = profileOpt.get();
+        boolean isActive = profile.getStatus() == ProfileStatus.IN_PROGRESS;
+
         return StudentActiveSupportProfileResponse.builder()
-                .hasActiveProfile(true)
+                .hasActiveProfile(isActive)
                 .profileId(profile.getProfileId())
                 .counselorName(profile.getAssignedCounselor().getFullName())
                 .assignedDate(profile.getReceivedDate().format(DATE_FMT))
-                .status(profile.getStatus() == ProfileStatus.IN_PROGRESS ? "Đang hỗ trợ" : "Đã hoàn thành")
+                .status(isActive ? "Đang hỗ trợ" : "Đã hoàn thành")
                 .summary(profile.getSummary())
                 .guidances(guidances)
                 .build();
