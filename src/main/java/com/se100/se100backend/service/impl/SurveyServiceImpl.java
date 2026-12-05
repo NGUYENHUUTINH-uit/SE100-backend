@@ -302,8 +302,8 @@ public class SurveyServiceImpl implements SurveyService {
             Integer surveyId,
             SurveyResultStatus status,
             String keyword) {
-        if (staffUser.getRole() != UserRole.COUNSELOR && staffUser.getRole() != UserRole.ADMIN) {
-            throw new AppException(ErrorCode.STAFF_ONLY);
+        if (staffUser.getRole() != UserRole.COUNSELOR) {
+            throw new AppException(ErrorCode.UNAUTHORIZED);
         }
 
         String normalizedKeyword = (keyword != null && !keyword.isBlank())
@@ -339,8 +339,8 @@ public class SurveyServiceImpl implements SurveyService {
     @Override
     @Transactional(readOnly = true)
     public List<SurveyResultResponse> getStudentResultsForCounselor(User staffUser, Integer studentId) {
-        if (staffUser.getRole() != UserRole.COUNSELOR && staffUser.getRole() != UserRole.ADMIN) {
-            throw new AppException(ErrorCode.STAFF_ONLY);
+        if (staffUser.getRole() != UserRole.COUNSELOR) {
+            throw new AppException(ErrorCode.UNAUTHORIZED);
         }
         return surveyResultRepository.findByStudent_StudentIdAndDeletedAtIsNullOrderByCreatedAtDesc(studentId).stream()
                 .map(this::toResultResponse)
@@ -353,7 +353,9 @@ public class SurveyServiceImpl implements SurveyService {
         SurveyResult result = surveyResultRepository.findByResultIdAndDeletedAtIsNull(resultId)
                 .orElseThrow(() -> new AppException(ErrorCode.SURVEY_RESULT_NOT_FOUND));
 
-        if (user.getRole() == UserRole.STUDENT && !result.getStudent().getStudentId().equals(user.getUserId())) {
+        // Lớp bảo vệ thứ hai sau @PreAuthorize: chỉ sinh viên chủ phiếu hoặc chuyên viên
+        boolean ownStudent = user.getRole() == UserRole.STUDENT && result.getStudent().getStudentId().equals(user.getUserId());
+        if (!ownStudent && user.getRole() != UserRole.COUNSELOR) {
             throw new AppException(ErrorCode.UNAUTHORIZED);
         }
 
