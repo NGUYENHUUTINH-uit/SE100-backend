@@ -2,6 +2,8 @@ package com.se100.se100backend.repository;
 
 import com.se100.se100backend.entity.Appointment;
 import com.se100.se100backend.enums.AppointmentStatus;
+import com.se100.se100backend.repository.projection.AppointmentCounselorStatusCount;
+import com.se100.se100backend.repository.projection.AppointmentStatusCount;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -147,4 +149,100 @@ public interface AppointmentRepository extends JpaRepository<Appointment, Intege
     List<Appointment> findOverdueForStudentByStatuses(@Param("studentId") Integer studentId,
                                                       @Param("now") LocalDateTime now,
                                                       @Param("statuses") Collection<AppointmentStatus> statuses);
+
+    // ---------- Thống kê báo cáo lịch hẹn (SE1-46, SE1-75, FR-48) ----------
+
+    @Query("""
+            SELECT new com.se100.se100backend.repository.projection.AppointmentStatusCount(a.status, COUNT(a))
+            FROM Appointment a
+            WHERE a.deletedAt IS NULL
+              AND a.startTime >= :start
+              AND a.startTime < :end
+            GROUP BY a.status
+            """)
+    List<AppointmentStatusCount> countByStatusInPeriod(@Param("start") LocalDateTime start,
+                                                       @Param("end") LocalDateTime end);
+
+    @Query("""
+            SELECT new com.se100.se100backend.repository.projection.AppointmentStatusCount(a.status, COUNT(a))
+            FROM Appointment a
+            JOIN a.counselor c
+            LEFT JOIN a.substituteCounselor sc
+            WHERE a.deletedAt IS NULL
+              AND a.startTime >= :start
+              AND a.startTime < :end
+              AND COALESCE(sc.counselorId, c.counselorId) = :counselorId
+            GROUP BY a.status
+            """)
+    List<AppointmentStatusCount> countByStatusInPeriodForCounselor(@Param("start") LocalDateTime start,
+                                                                   @Param("end") LocalDateTime end,
+                                                                   @Param("counselorId") Integer counselorId);
+
+    @Query("""
+            SELECT EXTRACT(YEAR FROM a.startTime), EXTRACT(MONTH FROM a.startTime), a.status, COUNT(a)
+            FROM Appointment a
+            WHERE a.deletedAt IS NULL
+              AND a.startTime >= :start
+              AND a.startTime < :end
+            GROUP BY EXTRACT(YEAR FROM a.startTime), EXTRACT(MONTH FROM a.startTime), a.status
+            ORDER BY EXTRACT(YEAR FROM a.startTime) ASC, EXTRACT(MONTH FROM a.startTime) ASC
+            """)
+    List<Object[]> countByMonthAndStatusInPeriod(@Param("start") LocalDateTime start,
+                                                 @Param("end") LocalDateTime end);
+
+    @Query("""
+            SELECT EXTRACT(YEAR FROM a.startTime), EXTRACT(MONTH FROM a.startTime), a.status, COUNT(a)
+            FROM Appointment a
+            JOIN a.counselor c
+            LEFT JOIN a.substituteCounselor sc
+            WHERE a.deletedAt IS NULL
+              AND a.startTime >= :start
+              AND a.startTime < :end
+              AND COALESCE(sc.counselorId, c.counselorId) = :counselorId
+            GROUP BY EXTRACT(YEAR FROM a.startTime), EXTRACT(MONTH FROM a.startTime), a.status
+            ORDER BY EXTRACT(YEAR FROM a.startTime) ASC, EXTRACT(MONTH FROM a.startTime) ASC
+            """)
+    List<Object[]> countByMonthAndStatusInPeriodForCounselor(@Param("start") LocalDateTime start,
+                                                             @Param("end") LocalDateTime end,
+                                                             @Param("counselorId") Integer counselorId);
+
+    @Query("""
+            SELECT new com.se100.se100backend.repository.projection.AppointmentCounselorStatusCount(
+                COALESCE(sc.counselorId, c.counselorId),
+                COALESCE(sc.fullName, c.fullName),
+                a.status,
+                COUNT(a)
+            )
+            FROM Appointment a
+            JOIN a.counselor c
+            LEFT JOIN a.substituteCounselor sc
+            WHERE a.deletedAt IS NULL
+              AND a.startTime >= :start
+              AND a.startTime < :end
+            GROUP BY COALESCE(sc.counselorId, c.counselorId), COALESCE(sc.fullName, c.fullName), a.status
+            ORDER BY COALESCE(sc.fullName, c.fullName) ASC
+            """)
+    List<AppointmentCounselorStatusCount> countByCounselorAndStatusInPeriod(@Param("start") LocalDateTime start,
+                                                                            @Param("end") LocalDateTime end);
+
+    @Query("""
+            SELECT new com.se100.se100backend.repository.projection.AppointmentCounselorStatusCount(
+                COALESCE(sc.counselorId, c.counselorId),
+                COALESCE(sc.fullName, c.fullName),
+                a.status,
+                COUNT(a)
+            )
+            FROM Appointment a
+            JOIN a.counselor c
+            LEFT JOIN a.substituteCounselor sc
+            WHERE a.deletedAt IS NULL
+              AND a.startTime >= :start
+              AND a.startTime < :end
+              AND COALESCE(sc.counselorId, c.counselorId) = :counselorId
+            GROUP BY COALESCE(sc.counselorId, c.counselorId), COALESCE(sc.fullName, c.fullName), a.status
+            ORDER BY COALESCE(sc.fullName, c.fullName) ASC
+            """)
+    List<AppointmentCounselorStatusCount> countByCounselorAndStatusInPeriodForCounselor(@Param("start") LocalDateTime start,
+                                                                                        @Param("end") LocalDateTime end,
+                                                                                        @Param("counselorId") Integer counselorId);
 }

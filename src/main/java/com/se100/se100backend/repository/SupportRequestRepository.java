@@ -2,8 +2,10 @@ package com.se100.se100backend.repository;
 
 import com.se100.se100backend.entity.Student;
 import com.se100.se100backend.entity.SupportRequest;
+import com.se100.se100backend.enums.IssueGroup;
 import com.se100.se100backend.enums.RequestSource;
 import com.se100.se100backend.enums.RequestStatus;
+import com.se100.se100backend.repository.projection.IssueGroupStats;
 import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
@@ -100,4 +102,66 @@ public interface SupportRequestRepository extends JpaRepository<SupportRequest, 
     List<Integer> findIdsDueForOverdueEscalation(@Param("source") RequestSource source,
                                                  @Param("status") com.se100.se100backend.enums.RequestStatus status,
                                                  @Param("cutoff") java.time.LocalDateTime cutoff);
+
+    // ---------- Thống kê báo cáo nhu cầu hỗ trợ (SE1-45, FR-47, FR-52) ----------
+
+    @Query("""
+            SELECT COUNT(r) FROM SupportRequest r
+            WHERE r.deletedAt IS NULL
+              AND r.isFalseSos = false
+              AND r.createdAt >= :start
+              AND r.createdAt < :end
+            """)
+    long countActiveNonFalseInPeriod(@Param("start") LocalDateTime start,
+                                     @Param("end") LocalDateTime end);
+
+    @Query("""
+            SELECT COUNT(DISTINCT r.student.studentId) FROM SupportRequest r
+            WHERE r.deletedAt IS NULL
+              AND r.isFalseSos = false
+              AND r.createdAt >= :start
+              AND r.createdAt < :end
+            """)
+    long countDistinctStudentsInPeriod(@Param("start") LocalDateTime start,
+                                       @Param("end") LocalDateTime end);
+
+    @Query("""
+            SELECT new com.se100.se100backend.repository.projection.IssueGroupStats(
+                r.issueGroup, COUNT(r), COUNT(DISTINCT r.student.studentId)
+            )
+            FROM SupportRequest r
+            WHERE r.deletedAt IS NULL
+              AND r.isFalseSos = false
+              AND r.createdAt >= :start
+              AND r.createdAt < :end
+            GROUP BY r.issueGroup
+            """)
+    List<IssueGroupStats> aggregateByIssueGroupInPeriod(@Param("start") LocalDateTime start,
+                                                        @Param("end") LocalDateTime end);
+
+    @Query("""
+            SELECT COUNT(DISTINCT r.student.studentId)
+            FROM SupportRequest r
+            WHERE r.deletedAt IS NULL
+              AND r.isFalseSos = false
+              AND r.createdAt >= :start
+              AND r.createdAt < :end
+              AND r.issueGroup IN :groups
+            """)
+    long countDistinctStudentsInSpecificIssueGroups(@Param("start") LocalDateTime start,
+                                                    @Param("end") LocalDateTime end,
+                                                    @Param("groups") Collection<IssueGroup> groups);
+
+    @Query("""
+            SELECT COUNT(DISTINCT r.student.studentId)
+            FROM SupportRequest r
+            WHERE r.deletedAt IS NULL
+              AND r.isFalseSos = false
+              AND r.createdAt >= :start
+              AND r.createdAt < :end
+              AND (r.issueGroup IN :groups OR r.issueGroup IS NULL)
+            """)
+    long countDistinctStudentsInIssueGroupsAndNull(@Param("start") LocalDateTime start,
+                                                   @Param("end") LocalDateTime end,
+                                                   @Param("groups") Collection<IssueGroup> groups);
 }
