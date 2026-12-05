@@ -5,6 +5,7 @@ import com.se100.se100backend.dto.support.SupportRequestResponse;
 import com.se100.se100backend.entity.Student;
 import com.se100.se100backend.entity.SupportRequest;
 import com.se100.se100backend.entity.User;
+import com.se100.se100backend.enums.LogResult;
 import com.se100.se100backend.enums.RequestSource;
 import com.se100.se100backend.enums.RequestStatus;
 import com.se100.se100backend.enums.SeverityLevel;
@@ -13,6 +14,7 @@ import com.se100.se100backend.exception.ErrorCode;
 import com.se100.se100backend.repository.StudentRepository;
 import com.se100.se100backend.repository.SupportRequestRepository;
 import com.se100.se100backend.service.SupportRequestService;
+import com.se100.se100backend.service.SystemLogService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -31,6 +33,9 @@ public class SupportRequestServiceImpl implements SupportRequestService {
 
     private final SupportRequestRepository supportRequestRepository;
     private final StudentRepository studentRepository;
+    private final SystemLogService systemLogService;
+
+    static final String LOG_ACTION_CREATE = "CREATE_SUPPORT_REQUEST";
 
     private static final String CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; // Loại bỏ ký tự dễ nhầm lẫn như 0/O, 1/I
     private static final int CODE_RANDOM_LENGTH = 6;
@@ -74,6 +79,9 @@ public class SupportRequestServiceImpl implements SupportRequestService {
             try {
                 SupportRequest saved = supportRequestRepository.save(entity);
                 log.info("Sinh viên studentId={} đã gửi yêu cầu hỗ trợ mã requestCode={}", student.getStudentId(), saved.getRequestCode());
+                // Không ghi mô tả vào nhật ký: nội dung tham vấn là dữ liệu nhạy cảm
+                systemLogService.log(studentUser, LOG_ACTION_CREATE, "SupportRequest", saved.getRequestId(),
+                        LogResult.SUCCESS, "Gửi yêu cầu hỗ trợ " + saved.getRequestCode());
                 return SupportRequestResponse.from(saved);
             } catch (DataIntegrityViolationException e) {
                 log.warn("Trùng mã requestCode={} ở lần thử {}, đang sinh lại mã...", requestCode, attempt);
