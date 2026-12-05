@@ -47,10 +47,21 @@ public class Notification extends CreatedEntity {
     @JoinColumn(name = "\"AlertID\"")
     EmergencyAlert alert;
 
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "\"AppointmentID\"")
+    Appointment appointment;
+
     @NotNull
     @Enumerated(EnumType.STRING)
     @Column(name = "\"Type\"", nullable = false)
     NotificationType type;
+
+    @Size(max = 200)
+    @Column(name = "\"Title\"", length = 200)
+    String title;
+
+    @Column(name = "\"Body\"", columnDefinition = "TEXT")
+    String body;
 
     @Builder.Default
     @NotNull
@@ -67,4 +78,7 @@ public class Notification extends CreatedEntity {
 
     @Column(name = "\"DeliveredAt\"")
     LocalDateTime deliveredAt;
+
+    @Column(name = "\"ReadAt\"")
+    LocalDateTime readAt;
 }

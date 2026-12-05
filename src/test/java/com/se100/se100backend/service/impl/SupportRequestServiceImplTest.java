@@ -12,6 +12,8 @@ import com.se100.se100backend.enums.UserStatus;
 import com.se100.se100backend.exception.AppException;
 import com.se100.se100backend.repository.StudentRepository;
 import com.se100.se100backend.repository.SupportRequestRepository;
+import com.se100.se100backend.enums.LogResult;
+import com.se100.se100backend.service.SystemLogService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -25,6 +27,8 @@ import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
@@ -35,6 +39,9 @@ class SupportRequestServiceImplTest {
 
     @Mock
     private StudentRepository studentRepository;
+
+    @Mock
+    private SystemLogService systemLogService;
 
     @InjectMocks
     private SupportRequestServiceImpl supportRequestService;
@@ -116,6 +123,8 @@ class SupportRequestServiceImplTest {
         assertTrue(response.getRequestCode().startsWith("YC-"));
         assertEquals("0911111111", response.getContactPhone()); // Tự động fallback sang SĐT của Student A
         assertEquals(RequestStatus.PENDING, response.getStatus());
+        verify(systemLogService).log(eq(studentUserA), eq(SupportRequestServiceImpl.LOG_ACTION_CREATE), eq("SupportRequest"),
+                eq(1), eq(LogResult.SUCCESS), argThat(note -> note.contains(response.getRequestCode()) && !note.contains("cân bằng")));
     }
 
     @Test
@@ -152,6 +161,7 @@ class SupportRequestServiceImplTest {
                 .build();
 
         assertThrows(AppException.class, () -> supportRequestService.createRequest(studentUserA, request));
+        verifyNoInteractions(systemLogService);
     }
 }
 

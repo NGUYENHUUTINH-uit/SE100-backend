@@ -63,6 +63,7 @@ public enum ErrorCode {
     APPOINTMENT_NOT_STARTED_YET(4010, "Chưa đến giờ hẹn, chưa thể ghi nhận hoàn thành hoặc vắng mặt", HttpStatus.BAD_REQUEST),
     SESSION_EDIT_FORBIDDEN(4011, "Chỉ chuyên viên thực hiện buổi tham vấn mới có quyền sửa ghi chú", HttpStatus.FORBIDDEN),
     SESSION_TIME_INVALID(4012, "Giờ kết thúc phiên tham vấn phải sau giờ bắt đầu", HttpStatus.BAD_REQUEST),
+    NOTIFICATION_NOT_FOUND(4013, "Không tìm thấy thông báo", HttpStatus.NOT_FOUND),
 
     // Lỗi Yêu cầu hỗ trợ & SOS (50xx)
     REQUEST_NOT_FOUND(5001, "Không tìm thấy yêu cầu hỗ trợ hoặc sự kiện SOS", HttpStatus.NOT_FOUND),
