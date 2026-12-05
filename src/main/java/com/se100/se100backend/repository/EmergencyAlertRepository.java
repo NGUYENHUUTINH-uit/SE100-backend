@@ -62,4 +62,35 @@ public interface EmergencyAlertRepository extends JpaRepository<EmergencyAlert, 
                                 @Param("pending") DeliveryStatus pending,
                                 @Param("cancelled") DeliveryStatus cancelled,
                                 @Param("now") LocalDateTime now);
+
+    // ---------- Báo cáo cảnh báo khẩn cấp (SE1-47, FR-49) ----------
+
+    @Query("""
+            SELECT a.deliveryStatus, COUNT(a) FROM EmergencyAlert a
+            WHERE a.deletedAt IS NULL AND a.request.deletedAt IS NULL
+              AND a.request.createdAt >= :start AND a.request.createdAt < :end
+            GROUP BY a.deliveryStatus
+            """)
+    java.util.List<Object[]> countByDeliveryStatusInPeriod(@Param("start") LocalDateTime start,
+                                                           @Param("end") LocalDateTime end);
+
+    @Query("""
+            SELECT COUNT(a.recipientAck),
+                   SUM(CASE WHEN a.canHelp = true THEN 1 ELSE 0 END),
+                   SUM(CASE WHEN a.canHelp = false THEN 1 ELSE 0 END)
+            FROM EmergencyAlert a
+            WHERE a.deletedAt IS NULL AND a.request.deletedAt IS NULL
+              AND a.request.createdAt >= :start AND a.request.createdAt < :end
+            """)
+    java.util.List<Object[]> countResponsesInPeriod(@Param("start") LocalDateTime start,
+                                                    @Param("end") LocalDateTime end);
+
+    @Query("""
+            SELECT a.request.requestId, COUNT(a) FROM EmergencyAlert a
+            WHERE a.deletedAt IS NULL AND a.deliveryStatus = :failed
+              AND a.request.requestId IN :requestIds
+            GROUP BY a.request.requestId
+            """)
+    java.util.List<Object[]> countFailedByRequestIds(@Param("requestIds") java.util.Collection<Integer> requestIds,
+                                                     @Param("failed") DeliveryStatus failed);
 }
