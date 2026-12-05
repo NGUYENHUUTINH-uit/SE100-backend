@@ -164,4 +164,44 @@ public interface SupportRequestRepository extends JpaRepository<SupportRequest, 
     long countDistinctStudentsInIssueGroupsAndNull(@Param("start") LocalDateTime start,
                                                    @Param("end") LocalDateTime end,
                                                    @Param("groups") Collection<IssueGroup> groups);
+
+    // ---------- Báo cáo cảnh báo khẩn cấp (SE1-47, FR-49) ----------
+
+    @Query("""
+            SELECT r.source, r.status, COUNT(r) FROM SupportRequest r
+            WHERE r.deletedAt IS NULL
+              AND r.source IN :sources
+              AND r.createdAt >= :start
+              AND r.createdAt < :end
+            GROUP BY r.source, r.status
+            """)
+    java.util.List<Object[]> countEmergencyBySourceAndStatus(@Param("sources") java.util.Collection<com.se100.se100backend.enums.RequestSource> sources,
+                                                             @Param("start") LocalDateTime start,
+                                                             @Param("end") LocalDateTime end);
+
+    @Query("""
+            SELECT COUNT(r) FROM SupportRequest r
+            WHERE r.deletedAt IS NULL
+              AND r.source IN :sources
+              AND r.isFalseSos = true
+              AND r.createdAt >= :start
+              AND r.createdAt < :end
+            """)
+    long countFalseSosInPeriod(@Param("sources") java.util.Collection<com.se100.se100backend.enums.RequestSource> sources,
+                               @Param("start") LocalDateTime start,
+                               @Param("end") LocalDateTime end);
+
+    @Query("""
+            SELECT r FROM SupportRequest r LEFT JOIN FETCH r.assignedTo
+            WHERE r.deletedAt IS NULL
+              AND r.source IN :sources
+              AND r.isFalseSos = false
+              AND r.status IN :openStatuses
+              AND r.createdAt < :end
+            ORDER BY r.createdAt ASC
+            """)
+    java.util.List<com.se100.se100backend.entity.SupportRequest> findOpenEmergencyEvents(
+            @Param("sources") java.util.Collection<com.se100.se100backend.enums.RequestSource> sources,
+            @Param("openStatuses") java.util.Collection<com.se100.se100backend.enums.RequestStatus> openStatuses,
+            @Param("end") LocalDateTime end);
 }
