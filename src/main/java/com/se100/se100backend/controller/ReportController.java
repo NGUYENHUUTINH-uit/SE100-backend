@@ -2,6 +2,7 @@ package com.se100.se100backend.controller;
 
 import com.se100.se100backend.dto.ApiResponse;
 import com.se100.se100backend.dto.report.AppointmentsReportResponse;
+import com.se100.se100backend.dto.report.CounselorOptionDto;
 import com.se100.se100backend.dto.report.CreateReportExportRequest;
 import com.se100.se100backend.dto.report.ReportExportResponse;
 import com.se100.se100backend.dto.report.SupportDemandReportResponse;
@@ -20,6 +21,7 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
 import java.time.LocalDate;
+import java.util.List;
 
 @RestController
 @RequestMapping("/api/v1/reports")
@@ -54,6 +56,12 @@ public class ReportController {
             @RequestParam(required = false) Integer counselorId) {
         return ResponseEntity.ok(ApiResponse.success(
                 reportService.getAppointmentsReport(currentUser, periodFrom, periodTo, counselorId)));
+    }
+
+    @Operation(summary = "Danh sách chuyên viên cho bộ lọc báo cáo lịch hẹn")
+    @GetMapping("/counselors")
+    public ResponseEntity<ApiResponse<List<CounselorOptionDto>>> listActiveCounselors() {
+        return ResponseEntity.ok(ApiResponse.success(reportService.listActiveCounselors()));
     }
 
     @Operation(summary = "Ghi nhận nhật ký xem / xuất PDF báo cáo (FR-51)")

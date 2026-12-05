@@ -373,6 +373,61 @@ class ReportServiceImplTest {
 
         assertThatThrownBy(() -> reportService.recordExport(adminUser, restricted))
                 .isInstanceOf(AccessDeniedException.class);
+
+        CreateReportExportRequest restrictedEmergency = CreateReportExportRequest.builder()
+                .reportType(ReportType.EMERGENCY_ALERTS)
+                .periodFrom(LocalDate.of(2026, 11, 1))
+                .periodTo(LocalDate.of(2026, 12, 5))
+                .format(ReportFormat.PDF)
+                .build();
+
+        assertThatThrownBy(() -> reportService.recordExport(adminUser, restrictedEmergency))
+                .isInstanceOf(AccessDeniedException.class);
+    }
+
+    @Test
+    void periodBoundaries_singleDay_crossYear_andExact36MonthsAllowed() {
+        // 1 ngày duy nhất
+        LocalDate singleDay = LocalDate.of(2026, 12, 5);
+        when(systemConfigRepository.findById(SystemConfigRepository.CONFIG_ID)).thenReturn(Optional.empty());
+        SupportDemandReportResponse oneDayDemand = reportService.getSupportDemandReport(adminUser, singleDay, singleDay);
+        assertThat(oneDayDemand.getMeta().getMinAggregationThreshold()).isEqualTo(5);
+        verify(supportRequestRepository).countActiveNonFalseInPeriod(
+                LocalDateTime.of(2026, 12, 5, 0, 0),
+                LocalDateTime.of(2026, 12, 6, 0, 0));
+
+        // Giao năm 2025-11 -> 2026-02
+        AppointmentsReportResponse crossYear = reportService.getAppointmentsReport(
+                adminUser, LocalDate.of(2025, 11, 15), LocalDate.of(2026, 2, 10), null);
+        assertThat(crossYear.getByMonth()).extracting(MonthlyAppointmentsBucketDto::getMonth)
+                .containsExactly("2025-11", "2025-12", "2026-01", "2026-02");
+
+        // Đúng 36 tháng (01/2024..12/2026 -> span = 35 -> được phép)
+        AppointmentsReportResponse maxAllowed = reportService.getAppointmentsReport(
+                adminUser, LocalDate.of(2024, 1, 1), LocalDate.of(2026, 12, 31), null);
+        assertThat(maxAllowed.getByMonth()).hasSize(36);
+        assertThat(maxAllowed.getByMonth().get(0).getMonth()).isEqualTo("2024-01");
+        assertThat(maxAllowed.getByMonth().get(35).getMonth()).isEqualTo("2026-12");
+
+        // Quá 36 tháng (12/2023..12/2026 -> span = 36 -> bị chặn 7003)
+        assertThatThrownBy(() -> reportService.getAppointmentsReport(
+                adminUser, LocalDate.of(2023, 12, 1), LocalDate.of(2026, 12, 31), null))
+                .isInstanceOf(AppException.class)
+                .extracting(e -> ((AppException) e).getErrorCode())
+                .isEqualTo(ErrorCode.REPORT_PERIOD_TOO_LARGE);
+    }
+
+    @Test
+    void listActiveCounselors_returnsMappedOptions() {
+        Counselor c2 = Counselor.builder().counselorId(11).fullName("ThS. Trần Minh An").build();
+        when(counselorRepository.findAllActiveOrderByFullName()).thenReturn(List.of(counselorEntity, c2));
+
+        List<CounselorOptionDto> options = reportService.listActiveCounselors();
+
+        assertThat(options).containsExactly(
+                CounselorOptionDto.builder().counselorId(10).fullName("ThS. Nguyễn Thị Lan").build(),
+                CounselorOptionDto.builder().counselorId(11).fullName("ThS. Trần Minh An").build()
+        );
     }
 
     private AggregatedCellDto cellByCode(SupportDemandReportResponse res, String code) {

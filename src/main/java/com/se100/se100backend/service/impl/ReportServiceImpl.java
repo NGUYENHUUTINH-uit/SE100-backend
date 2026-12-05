@@ -190,12 +190,7 @@ public class ReportServiceImpl implements ReportService {
                 : appointmentRepository.countByCounselorAndStatusInPeriod(start, endExclusive);
         List<CounselorAppointmentsRowDto> byCounselor = buildCounselorRows(counselorRows);
 
-        List<CounselorOptionDto> availableCounselors = counselorRepository.findAllActiveOrderByFullName().stream()
-                .map(c -> CounselorOptionDto.builder()
-                        .counselorId(c.getCounselorId())
-                        .fullName(c.getFullName())
-                        .build())
-                .toList();
+        List<CounselorOptionDto> availableCounselors = listActiveCounselors();
 
         return AppointmentsReportResponse.builder()
                 .meta(buildMeta(ReportType.APPOINTMENTS, periodFrom, periodTo, actor, null))
@@ -205,6 +200,17 @@ public class ReportServiceImpl implements ReportService {
                 .byCounselor(byCounselor)
                 .availableCounselors(availableCounselors)
                 .build();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<CounselorOptionDto> listActiveCounselors() {
+        return counselorRepository.findAllActiveOrderByFullName().stream()
+                .map(c -> CounselorOptionDto.builder()
+                        .counselorId(c.getCounselorId())
+                        .fullName(c.getFullName())
+                        .build())
+                .toList();
     }
 
     @Override

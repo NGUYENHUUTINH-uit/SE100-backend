@@ -92,6 +92,9 @@ class ReportControllerSecurityTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{}"))
                 .andExpect(status().isUnauthorized());
+
+        mockMvc.perform(get("/api/v1/reports/counselors"))
+                .andExpect(status().isUnauthorized());
     }
 
     @Test
@@ -109,6 +112,10 @@ class ReportControllerSecurityTest {
                             .with(as(forbiddenRole)))
                     .andExpect(status().isForbidden());
 
+            mockMvc.perform(get("/api/v1/reports/counselors")
+                            .with(as(forbiddenRole)))
+                    .andExpect(status().isForbidden());
+
             CreateReportExportRequest req = CreateReportExportRequest.builder()
                     .reportType(ReportType.SUPPORT_DEMAND)
                     .periodFrom(LocalDate.of(2026, 11, 1))
@@ -122,7 +129,7 @@ class ReportControllerSecurityTest {
                     .andExpect(status().isForbidden());
         }
 
-        verify(systemLogService, org.mockito.Mockito.times(6))
+        verify(systemLogService, org.mockito.Mockito.times(8))
                 .log(any(), eq("ACCESS_DENIED"), eq(null), eq(null), eq(LogResult.DENIED), any());
     }
 
@@ -213,6 +220,15 @@ class ReportControllerSecurityTest {
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.code").value(201))
                 .andExpect(jsonPath("$.data.exportId").value(101));
+
+        when(reportService.listActiveCounselors()).thenReturn(List.of(
+                CounselorOptionDto.builder().counselorId(7).fullName("ThS. Tran Minh Tam").build()
+        ));
+        for (UserRole role : List.of(UserRole.COUNSELOR, UserRole.ADMIN)) {
+            mockMvc.perform(get("/api/v1/reports/counselors").with(as(role)))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data[0].counselorId").value(7));
+        }
     }
 
     @Test

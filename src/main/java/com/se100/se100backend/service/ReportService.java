@@ -1,12 +1,14 @@
 package com.se100.se100backend.service;
 
 import com.se100.se100backend.dto.report.AppointmentsReportResponse;
+import com.se100.se100backend.dto.report.CounselorOptionDto;
 import com.se100.se100backend.dto.report.CreateReportExportRequest;
 import com.se100.se100backend.dto.report.ReportExportResponse;
 import com.se100.se100backend.dto.report.SupportDemandReportResponse;
 import com.se100.se100backend.entity.User;
 
 import java.time.LocalDate;
+import java.util.List;
 
 public interface ReportService {
 
@@ -21,6 +23,11 @@ public interface ReportService {
      * trong kỳ và theo chuyên viên thực hiện.
      */
     AppointmentsReportResponse getAppointmentsReport(User actor, LocalDate periodFrom, LocalDate periodTo, Integer counselorId);
+
+    /**
+     * Danh sách chuyên viên dùng cho bộ lọc báo cáo lịch hẹn (COUNSELOR / ADMIN).
+     */
+    List<CounselorOptionDto> listActiveCounselors();
 
     /**
      * FR-51: Ghi nhận lượt xem / xuất PDF vào Report_Exports và System_Logs, không tạo URL công khai.
