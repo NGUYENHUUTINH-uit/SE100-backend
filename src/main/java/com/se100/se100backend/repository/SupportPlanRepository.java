@@ -26,4 +26,12 @@ public interface SupportPlanRepository extends JpaRepository<SupportPlan, Intege
         List<SupportPlan> plans = findAllByProfileIdWithDetails(profileId);
         return plans.isEmpty() ? Optional.empty() : Optional.of(plans.get(0));
     }
+
+    /** Ngày theo dõi tiếp theo trong phiên bản kế hoạch mới nhất của từng hồ sơ (SE1-48): [profileId, nextFollowUpDate] */
+    @Query("""
+            SELECT p.profile.profileId, p.nextFollowUpDate FROM SupportPlan p
+            WHERE p.profile.profileId IN :profileIds
+              AND p.version = (SELECT MAX(p2.version) FROM SupportPlan p2 WHERE p2.profile = p.profile)
+            """)
+    List<Object[]> findLatestFollowUpByProfileIds(@Param("profileIds") java.util.Collection<Integer> profileIds);
 }

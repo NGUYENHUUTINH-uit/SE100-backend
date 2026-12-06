@@ -37,4 +37,12 @@ public interface CounselingSessionRepository extends JpaRepository<CounselingSes
             ORDER BY cs.sessionTime DESC
             """)
     List<CounselingSession> findAllActiveByStudentId(@Param("studentId") Integer studentId);
+
+    /** Phiên gần nhất của từng hồ sơ (SE1-48): [profileId, MAX(sessionTime)] */
+    @Query("""
+            SELECT s.profile.profileId, MAX(s.sessionTime) FROM CounselingSession s
+            WHERE s.deletedAt IS NULL AND s.profile.profileId IN :profileIds
+            GROUP BY s.profile.profileId
+            """)
+    List<Object[]> findLastSessionTimeByProfileIds(@Param("profileIds") java.util.Collection<Integer> profileIds);
 }
