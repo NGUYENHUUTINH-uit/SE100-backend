@@ -6,6 +6,7 @@ import com.se100.se100backend.enums.UserStatus;
 import com.se100.se100backend.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Component;
@@ -25,28 +26,24 @@ public class AdminDataInitializer implements CommandLineRunner {
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
 
+    // Chỉ dùng khi tạo admin lần đầu; đổi qua ADMIN_INITIAL_PASSWORD và đổi lại sau khi đăng nhập
+    @Value("${app.admin.initial-password}")
+    private String initialPassword;
+
     @Override
     @Transactional
     public void run(String... args) {
         String adminUsername = "admin";
-        java.util.Optional<User> existingAdmin = userRepository.findByUsername(adminUsername);
-        if (existingAdmin.isEmpty()) {
-            User admin = User.builder()
-                    .username(adminUsername)
-                    .passwordHash(passwordEncoder.encode("Admin@2026"))
-                    .role(UserRole.ADMIN)
-                    .status(UserStatus.ACTIVE)
-                    .build();
-            userRepository.save(admin);
-            log.info(">>> [DataInit] Đã tạo tài khoản Quản trị viên mặc định: username='admin', role='ADMIN'");
-        } else {
-            User admin = existingAdmin.get();
-            admin.setPasswordHash(passwordEncoder.encode("Admin@2026"));
-            admin.setRole(UserRole.ADMIN);
-            admin.setStatus(UserStatus.ACTIVE);
-            admin.setDeletedAt(null);
-            userRepository.save(admin);
-            log.info(">>> [DataInit] Đã đồng bộ tài khoản admin: password='Admin@2026', role='ADMIN', status='ACTIVE'");
+        // Không đặt lại mật khẩu admin đã có: trước đây mỗi lần khởi động đều ghi đè bằng mật khẩu công khai
+        if (userRepository.findByUsername(adminUsername).isPresent()) {
+            return;
         }
+        userRepository.save(User.builder()
+                .username(adminUsername)
+                .passwordHash(passwordEncoder.encode(initialPassword))
+                .role(UserRole.ADMIN)
+                .status(UserStatus.ACTIVE)
+                .build());
+        log.warn(">>> [DataInit] Đã tạo tài khoản Quản trị viên mặc định 'admin'. Hãy đổi mật khẩu sau lần đăng nhập đầu.");
     }
 }

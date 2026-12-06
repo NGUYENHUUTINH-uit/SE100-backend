@@ -45,3 +45,48 @@ Các thao tác sau khi tiếp nhận chỉ người đang phụ trách làm đư
    `PUT /api/v1/devices/token` với `platform=WEB`, đăng xuất thì gỡ qua `POST /api/v1/devices/token/unregister`.
 4. Thử: tạo một SOS từ app sinh viên, không tiếp nhận; sau 3 phút chuyên viên nhận push "SOS cần chuyên viên dự phòng",
    sau 8 phút đầu mối giám sát nhận push "SOS quá hạn tiếp nhận". Bấm vào thông báo mở `/tickets/{id}`.
+
+### Phân quyền theo 4 vai trò (9.1)
+Mỗi khu vực bị chặn hai lớp: theo URL trong `SecurityConfig` và `@PreAuthorize` trên controller.
+Mỗi request đọc lại vai trò và trạng thái tài khoản từ DB, nên tài khoản bị khóa mất quyền ngay dù token còn hạn.
+
+| Khu vực | STUDENT | CONTACT | COUNSELOR | ADMIN |
+| --- | :-: | :-: | :-: | :-: |
+| `/api/v1/students/**`, `/api/v1/sos`, `/api/v1/support-requests` | ✅ | | | |
+| `/api/v1/contacts/**` | | ✅ | | |
+| `/api/v1/counselor/**` | | | ✅ | |
+| `/api/v1/admin/**` | | | | ✅ |
+| Kết quả khảo sát (`/api/v1/surveys/results/**`) | của mình | | ✅ | ❌ |
+| Quản lý bộ khảo sát (tạo, duyệt, danh sách) | | | ✅ | ✅ |
+| `/api/v1/devices/token` | ✅ | ✅ | ✅ | ✅ |
+
+- Kết quả khảo sát là dữ liệu tâm lý: quản trị viên không xem được (403), sinh viên chỉ xem phiếu của mình.
+- Đăng nhập tách cổng: `/auth/student/login`, `/auth/contact/login`, `/auth/staff/login` (chuyên viên + quản trị viên); sai cổng bị từ chối.
+
+### Bảo mật cơ bản (9.3)
+Đã sửa:
+1. **Không còn đặt lại mật khẩu admin khi khởi động.** Trước đây `AdminDataInitializer` mỗi lần chạy đều ghi đè mật khẩu
+   `admin` bằng `Admin@2026`, mở khóa lại tài khoản và in mật khẩu ra log. Giờ chỉ tạo admin khi DB chưa có, mật khẩu lấy từ
+   `ADMIN_INITIAL_PASSWORD`, log không chứa mật khẩu.
+2. **Chống dò mật khẩu:** sai 5 lần liên tiếp thì tài khoản bị khóa đăng nhập 15 phút (HTTP 429, mã 1013), áp dụng cho cả 3 cổng
+   đăng nhập. Đăng nhập đúng thì bộ đếm về 0. Bộ đếm nằm trong bộ nhớ nên mất khi khởi động lại backend (`LoginAttemptLimiter`).
+3. **Không in câu SQL ra log theo mặc định** (`JPA_SHOW_SQL=false`).
+4. **Tắt được Swagger khi deploy** (`SWAGGER_ENABLED=false`).
+
+Đã có sẵn từ trước:
+- Mật khẩu lưu bằng BCrypt, có chính sách độ mạnh mật khẩu.
+- Sai tài khoản hay sai mật khẩu trả cùng một lỗi và cùng thời gian xử lý (không dò được tài khoản tồn tại).
+- `JWT_SECRET` tối thiểu 32 byte; refresh token bị dùng lại thì thu hồi toàn bộ phiên.
+- OTP đăng ký và mã lời mời chỉ lưu bản băm, sai 5 lần thì hủy mã.
+- Lỗi không lường trước chỉ trả thông báo chung, không lộ stack trace; truy vấn dùng JPA có tham số.
+
+Còn lại (chưa làm): rút ngắn access token (đang 24 giờ), HTTPS khi deploy.
+
+#### Biến môi trường liên quan
+| Biến | Mặc định | Ý nghĩa |
+| --- | --- | --- |
+| `ADMIN_INITIAL_PASSWORD` | `Admin@2026` | Chỉ dùng khi DB chưa có tài khoản `admin`. Admin đã có thì không bị đặt lại mật khẩu khi khởi động. |
+| `SWAGGER_ENABLED` | `true` | Đặt `false` khi deploy thật để ẩn `/swagger-ui.html` và `/v3/api-docs`. |
+| `JPA_SHOW_SQL` | `false` | Bật `true` khi cần xem câu SQL lúc debug. |
+
+- Khi `MAIL_HOST` để trống, mã OTP đăng ký được in ra log. Chỉ dùng khi dev; deploy thật phải cấu hình SMTP.
