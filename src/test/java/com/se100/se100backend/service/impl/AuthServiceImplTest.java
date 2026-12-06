@@ -120,6 +120,16 @@ class AuthServiceImplTest {
     }
 
     @Test
+    void staffLogin_locksAfterRepeatedWrongPasswords() {
+        user(UserRole.COUNSELOR, UserStatus.ACTIVE);
+        for (int i = 0; i < com.se100.se100backend.security.LoginAttemptLimiter.MAX_FAILURES; i++) {
+            assertError(() -> authService.staffLogin(request("WrongPass1")), ErrorCode.INVALID_CREDENTIALS);
+        }
+        // Đã khóa: mật khẩu đúng cũng bị từ chối cho tới khi hết thời gian khóa
+        assertError(() -> authService.staffLogin(request(PASSWORD)), ErrorCode.TOO_MANY_LOGIN_ATTEMPTS);
+    }
+
+    @Test
     void staffLogin_wrongPasswordAndUnknownUserReturnSameError() {
         user(UserRole.COUNSELOR, UserStatus.ACTIVE);
         assertError(() -> authService.staffLogin(request("WrongPass1")), ErrorCode.INVALID_CREDENTIALS);

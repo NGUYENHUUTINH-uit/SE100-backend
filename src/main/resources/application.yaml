@@ -32,7 +32,7 @@ spring:
   jpa:
     hibernate:
       ddl-auto: none
-    show-sql: true
+    show-sql: ${JPA_SHOW_SQL:false}
     properties:
       hibernate:
         format_sql: true
@@ -46,6 +46,9 @@ server:
   port: ${PORT:8080}
 
 app:
+  admin:
+    # Mật khẩu chỉ dùng khi tạo admin lần đầu (DB chưa có tài khoản admin); đổi ngay sau khi đăng nhập
+    initial-password: ${ADMIN_INITIAL_PASSWORD:Admin@2026}
   jwt:
     secret: ${JWT_SECRET}
     expiration: ${JWT_EXPIRATION:86400000} # 24 giờ tính bằng milliseconds
@@ -79,9 +82,12 @@ app:
 
 # Cấu hình Swagger OpenAPI
 springdoc:
+  # Tắt khi deploy thật: SWAGGER_ENABLED=false
   api-docs:
+    enabled: ${SWAGGER_ENABLED:true}
     path: /v3/api-docs
   swagger-ui:
+    enabled: ${SWAGGER_ENABLED:true}
     path: /swagger-ui.html
     tags-sorter: alpha
     operations-sorter: alpha

@@ -17,6 +17,7 @@ public enum ErrorCode {
     STUDENT_ONLY(1008, "Cổng này chỉ dành cho Sinh viên", HttpStatus.FORBIDDEN),
     CONTACT_ONLY(1009, "Cổng này chỉ dành cho Người liên hệ khẩn cấp", HttpStatus.FORBIDDEN),
     EMAIL_SEND_FAILED(1012, "Không gửi được email xác minh, vui lòng thử lại sau", HttpStatus.SERVICE_UNAVAILABLE),
+    TOO_MANY_LOGIN_ATTEMPTS(1013, "Đăng nhập sai quá nhiều lần, vui lòng thử lại sau 15 phút", HttpStatus.TOO_MANY_REQUESTS),
     DATA_CONFLICT(1011, "Dữ liệu vừa bị thay đổi bởi thao tác khác, vui lòng thử lại", HttpStatus.CONFLICT),
 
     // Lỗi người dùng & sinh viên (20xx)

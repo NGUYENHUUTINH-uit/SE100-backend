@@ -1,5 +1,6 @@
 package com.se100.se100backend.service.impl;
 
+import com.se100.se100backend.security.LoginAttemptLimiter;
 import com.se100.se100backend.dto.*;
 import com.se100.se100backend.entity.Counselor;
 import com.se100.se100backend.entity.EmergencyContact;
@@ -298,13 +299,22 @@ public class AuthServiceImpl implements AuthService {
      * Xác thực dùng chung cho mọi cổng. Không tìm thấy tài khoản và sai mật khẩu trả cùng một lỗi
      * để không lộ tài khoản nào tồn tại. Trạng thái và vai trò chỉ được kiểm tra sau khi mật khẩu đúng.
      */
+    private final LoginAttemptLimiter loginAttemptLimiter = new LoginAttemptLimiter();
+
     private User authenticate(Optional<User> candidate, String password, Set<UserRole> allowedRoles,
                               ErrorCode wrongPortalError, String action) {
         User user = candidate.filter(found -> !found.isDeleted()).orElse(null);
+        if (user != null && loginAttemptLimiter.isLocked(user.getUserId())) {
+            systemLogService.log(user, action, LogResult.DENIED);
+            throw new AppException(ErrorCode.TOO_MANY_LOGIN_ATTEMPTS);
+        }
 
         String hashToCheck = user != null ? user.getPasswordHash() : dummyPasswordHash;
         boolean passwordMatches = passwordEncoder.matches(password, hashToCheck);
         if (user == null || !passwordMatches) {
+            if (user != null) {
+                loginAttemptLimiter.recordFailure(user.getUserId());
+            }
             systemLogService.log(user, action, LogResult.DENIED);
             throw new AppException(ErrorCode.INVALID_CREDENTIALS);
         }
@@ -322,6 +332,7 @@ public class AuthServiceImpl implements AuthService {
             throw new AppException(wrongPortalError);
         }
 
+        loginAttemptLimiter.recordSuccess(user.getUserId());
         systemLogService.log(user, action, LogResult.SUCCESS);
         return user;
     }
