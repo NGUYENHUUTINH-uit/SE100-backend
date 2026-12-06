@@ -45,3 +45,11 @@ Các thao tác sau khi tiếp nhận chỉ người đang phụ trách làm đư
    `PUT /api/v1/devices/token` với `platform=WEB`, đăng xuất thì gỡ qua `POST /api/v1/devices/token/unregister`.
 4. Thử: tạo một SOS từ app sinh viên, không tiếp nhận; sau 3 phút chuyên viên nhận push "SOS cần chuyên viên dự phòng",
    sau 8 phút đầu mối giám sát nhận push "SOS quá hạn tiếp nhận". Bấm vào thông báo mở `/tickets/{id}`.
+
+### Migration CSDL
+Backend **không tự chạy** file SQL nào khi khởi động. Các file `src/main/resources/db/V*.sql` được giữ lại làm lịch sử
+schema; DB Neon dùng chung đã chạy đủ. Khi có file migration mới, một người chạy tay một lần rồi báo nhóm:
+```bash
+set -a && . ./.env && set +a; HOSTDB=${DB_URL#jdbc:postgresql://}
+PGPASSWORD="$DB_PASSWORD" psql "postgresql://$DB_USERNAME@${HOSTDB}" -v ON_ERROR_STOP=1 -f src/main/resources/db/V18__ten_file.sql
+```
