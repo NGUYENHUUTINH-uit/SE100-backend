@@ -3,7 +3,9 @@ package com.se100.se100backend.service.impl;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.se100.se100backend.dto.survey.*;
 import com.se100.se100backend.entity.Counselor;
+import com.se100.se100backend.entity.Student;
 import com.se100.se100backend.entity.Survey;
+import com.se100.se100backend.entity.SurveyResult;
 import com.se100.se100backend.entity.User;
 import com.se100.se100backend.enums.LogResult;
 import com.se100.se100backend.enums.UserRole;
@@ -439,7 +441,7 @@ class SurveyServiceImplTest {
         assertThat(surveyService.listAllResultsForStaff(counselorUser, 10, null, null))
                 .extracting(SurveyResultResponse::getResultId)
                 .containsExactly(101);
-        assertThat(surveyService.listAllResultsForStaff(adminUser, null, com.se100.se100backend.enums.SurveyResultStatus.INCOMPLETE, null))
+        assertThat(surveyService.listAllResultsForStaff(counselorUser, null, com.se100.se100backend.enums.SurveyResultStatus.INCOMPLETE, null))
                 .extracting(SurveyResultResponse::getResultId)
                 .containsExactly(102);
         assertThat(surveyService.listAllResultsForStaff(counselorUser, null, null, "22520999"))
@@ -451,10 +453,24 @@ class SurveyServiceImplTest {
     }
 
     @Test
-    void listAllResultsForStaff_asStudent_throwsStaffOnly() {
+    void listAllResultsForStaff_asStudent_isUnauthorized() {
         assertThatThrownBy(() -> surveyService.listAllResultsForStaff(studentUser, null, null, null))
                 .isInstanceOf(AppException.class)
                 .extracting(ex -> ((AppException) ex).getErrorCode())
-                .isEqualTo(ErrorCode.STAFF_ONLY);
+                .isEqualTo(ErrorCode.UNAUTHORIZED);
+    }
+
+    @Test
+    void adminCannotReadStudentSurveyResults() {
+        // 9.1: kết quả khảo sát là dữ liệu tâm lý, chỉ chuyên viên hoặc chính sinh viên xem
+        SurveyResult result = SurveyResult.builder().resultId(50)
+                .student(Student.builder().studentId(3).build()).build();
+        when(surveyResultRepository.findByResultIdAndDeletedAtIsNull(50)).thenReturn(Optional.of(result));
+
+        assertThatThrownBy(() -> surveyService.getResultDetail(adminUser, 50)).isInstanceOf(AppException.class);
+        assertThatThrownBy(() -> surveyService.getStudentResultsForCounselor(adminUser, 3)).isInstanceOf(AppException.class);
+        assertThatThrownBy(() -> surveyService.listAllResultsForStaff(adminUser, null, null, null)).isInstanceOf(AppException.class);
+        User otherStudent = User.builder().userId(99).role(UserRole.STUDENT).status(UserStatus.ACTIVE).build();
+        assertThatThrownBy(() -> surveyService.getResultDetail(otherStudent, 50)).isInstanceOf(AppException.class);
     }
 }

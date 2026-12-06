@@ -32,6 +32,7 @@ import java.util.List;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -256,13 +257,14 @@ class SurveyControllerSecurityTest {
     }
 
     @Test
-    void listAllResults_asAdmin_allowed() throws Exception {
-        when(surveyService.listAllResultsForStaff(any(), eq(null), eq(null), eq(null)))
-                .thenReturn(List.of());
-
-        mockMvc.perform(get("/api/v1/surveys/results")
-                        .with(as(UserRole.ADMIN)))
-                .andExpect(status().isOk());
+    void adminCannotReadStudentSurveyResults() throws Exception {
+        mockMvc.perform(get("/api/v1/surveys/results").with(as(UserRole.ADMIN)))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/v1/surveys/results/students/5").with(as(UserRole.ADMIN)))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/v1/surveys/results/21").with(as(UserRole.ADMIN)))
+                .andExpect(status().isForbidden());
+        verifyNoInteractions(surveyService);
     }
 
     @Test

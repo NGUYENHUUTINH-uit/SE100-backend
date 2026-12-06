@@ -131,10 +131,11 @@ public class SurveyController {
         return ResponseEntity.ok(ApiResponse.success(surveyService.getMyResultsHistory(user)));
     }
 
-    @Operation(summary = "Danh sách toàn bộ kết quả khảo sát của sinh viên (Chuyên viên / Quản trị viên - SE1-26)",
+    // Kết quả khảo sát là dữ liệu tâm lý: chỉ chuyên viên xem, quản trị viên không truy cập (9.1)
+    @Operation(summary = "Danh sách toàn bộ kết quả khảo sát của sinh viên (Chuyên viên - SE1-26)",
             description = "Hỗ trợ lọc theo bộ khảo sát, trạng thái (COMPLETE/INCOMPLETE) và từ khóa (MSSV, họ tên, tên khảo sát).")
     @GetMapping("/results")
-    @PreAuthorize("hasAnyRole('COUNSELOR', 'ADMIN')")
+    @PreAuthorize("hasRole('COUNSELOR')")
     public ResponseEntity<ApiResponse<List<com.se100.se100backend.dto.survey.SurveyResultResponse>>> listAllResults(
             @AuthenticationPrincipal User user,
             @RequestParam(required = false) Integer surveyId,
@@ -144,9 +145,9 @@ public class SurveyController {
                 surveyService.listAllResultsForStaff(user, surveyId, status, keyword)));
     }
 
-    @Operation(summary = "Chuyên viên / Quản trị viên xem kết quả khảo sát của một sinh viên (SE1-26)")
+    @Operation(summary = "Chuyên viên xem kết quả khảo sát của một sinh viên (SE1-26)")
     @GetMapping("/results/students/{studentId}")
-    @PreAuthorize("hasAnyRole('COUNSELOR', 'ADMIN')")
+    @PreAuthorize("hasRole('COUNSELOR')")
     public ResponseEntity<ApiResponse<List<com.se100.se100backend.dto.survey.SurveyResultResponse>>> getStudentResults(
             @AuthenticationPrincipal User user,
             @PathVariable Integer studentId) {
@@ -155,7 +156,7 @@ public class SurveyController {
 
     @Operation(summary = "Xem chi tiết một phiếu kết quả khảo sát theo ID (SE1-26)")
     @GetMapping("/results/{resultId}")
-    @PreAuthorize("hasAnyRole('STUDENT', 'COUNSELOR', 'ADMIN')")
+    @PreAuthorize("hasAnyRole('STUDENT', 'COUNSELOR')")
     public ResponseEntity<ApiResponse<com.se100.se100backend.dto.survey.SurveyResultResponse>> getResultDetail(
             @AuthenticationPrincipal User user,
             @PathVariable Integer resultId) {
