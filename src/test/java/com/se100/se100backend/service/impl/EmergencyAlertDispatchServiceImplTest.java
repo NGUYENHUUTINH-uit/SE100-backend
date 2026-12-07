@@ -4,6 +4,7 @@ import com.se100.se100backend.entity.*;
 import com.se100.se100backend.enums.*;
 import com.se100.se100backend.repository.*;
 import com.se100.se100backend.service.DeviceTokenService;
+import com.se100.se100backend.service.EmailService;
 import com.se100.se100backend.service.FcmPushService;
 import com.se100.se100backend.service.SharingPermissionService;
 import com.se100.se100backend.service.SystemLogService;
@@ -267,5 +268,38 @@ class EmergencyAlertDispatchServiceImplTest {
                         && "FALSE_SOS".equals(p.data().get("updateKind"))));
         verify(deviceTokenService).deleteInvalidToken("dead-tok");
         verify(deviceTokenService, never()).findByUserId(22);
+    }
+
+    @Test
+    void notifyStudentOnContactResponse_whenNotiMethodEmailOrNoToken_sendsEmailBackup() {
+        student.setEmail("sv01@gm.uit.edu.vn");
+        SystemConfigRepository cfgRepo = mock(SystemConfigRepository.class);
+        EmailService emailService = mock(EmailService.class);
+        EmergencyAlertDispatchServiceImpl wired = new EmergencyAlertDispatchServiceImpl(
+                supportRequestRepository,
+                studentConsentRepository,
+                emergencyContactRepository,
+                emergencyAlertRepository,
+                notificationRepository,
+                userRepository,
+                sharingPermissionService,
+                deviceTokenService,
+                fcmPushService,
+                systemLogService,
+                transactionManager,
+                null,
+                null,
+                cfgRepo,
+                emailService,
+                null
+        );
+        when(deviceTokenService.findByUserId(1)).thenReturn(List.of());
+        when(cfgRepo.findById(SystemConfigRepository.CONFIG_ID)).thenReturn(Optional.of(
+                SystemConfig.builder().configId(1).notiMethod(NotifyMethod.EMAIL).build()));
+        when(supportRequestRepository.findById(100)).thenReturn(Optional.of(sosRequest));
+
+        wired.notifyStudentOnContactResponseAsync(511, 100, 1);
+
+        verify(emailService).sendEmergencyNotification(eq("sv01@gm.uit.edu.vn"), anyString(), anyString());
     }
 }

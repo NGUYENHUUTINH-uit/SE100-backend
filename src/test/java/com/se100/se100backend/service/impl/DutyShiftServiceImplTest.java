@@ -199,4 +199,26 @@ class DutyShiftServiceImplTest {
         List<MyDutyShiftResponse> myShifts = service.listMyShifts(backup.getUser(), LocalDate.of(2026, 12, 7), LocalDate.of(2026, 12, 13));
         assertThat(myShifts).singleElement().satisfies(s -> assertThat(s.getRole()).isEqualTo("BACKUP"));
     }
+
+    @Test
+    void listShifts_marksPrimaryOrBackupInactiveWhenLocked() {
+        primary.getUser().setStatus(UserStatus.LOCKED);
+        DutyShift shift = DutyShift.builder()
+                .shiftId(20)
+                .shiftDate(LocalDate.of(2026, 12, 8))
+                .startTime(LocalDateTime.of(2026, 12, 8, 8, 0))
+                .endTime(LocalDateTime.of(2026, 12, 8, 12, 0))
+                .primaryCounselor(primary)
+                .backupCounselor(backup)
+                .escalationContact(admin)
+                .build();
+        when(dutyShiftRepository.findInDateRange(any(), any())).thenReturn(List.of(shift));
+
+        List<DutyShiftViewResponse> views = service.listShifts(LocalDate.of(2026, 12, 8), LocalDate.of(2026, 12, 8));
+
+        assertThat(views).singleElement().satisfies(v -> {
+            assertThat(v.isPrimaryInactive()).isTrue();
+            assertThat(v.isBackupInactive()).isFalse();
+        });
+    }
 }

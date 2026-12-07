@@ -52,4 +52,27 @@ public class SmtpEmailService implements EmailService {
             throw new AppException(ErrorCode.EMAIL_SEND_FAILED);
         }
     }
+
+    @Override
+    public boolean sendEmergencyNotification(String to, String subject, String body) {
+        if (!StringUtils.hasText(to)) {
+            return false;
+        }
+        if (!StringUtils.hasText(host)) {
+            log.warn("[DEV - chưa cấu hình MAIL_HOST] Email thông báo SOS gửi tới {}: {} | {}", to, subject, body);
+            return true;
+        }
+        SimpleMailMessage message = new SimpleMailMessage();
+        message.setFrom(from);
+        message.setTo(to.trim());
+        message.setSubject(subject);
+        message.setText(body);
+        try {
+            mailSender.getObject().send(message);
+            return true;
+        } catch (MailException ex) {
+            log.warn("Gửi email thông báo SOS tới {} thất bại: {}", to, ex.getMessage());
+            return false;
+        }
+    }
 }

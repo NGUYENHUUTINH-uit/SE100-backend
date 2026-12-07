@@ -1,11 +1,13 @@
 package com.se100.se100backend.controller;
 
 import com.se100.se100backend.dto.config.AdminConfigResponse;
+import com.se100.se100backend.entity.SystemConfig;
 import com.se100.se100backend.entity.User;
 import com.se100.se100backend.enums.NotifyMethod;
 import com.se100.se100backend.enums.UserRole;
 import com.se100.se100backend.enums.UserStatus;
 import com.se100.se100backend.exception.GlobalExceptionHandler;
+import com.se100.se100backend.repository.SystemConfigRepository;
 import com.se100.se100backend.repository.UserRepository;
 import com.se100.se100backend.security.*;
 import com.se100.se100backend.service.AdminConfigService;
@@ -34,7 +36,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-@WebMvcTest({AdminDutyShiftController.class, AdminConfigController.class, CounselorDutyShiftController.class})
+@WebMvcTest({AdminDutyShiftController.class, AdminConfigController.class, CounselorDutyShiftController.class, PublicConfigController.class})
 @Import({SecurityConfig.class, JwtAuthenticationFilter.class, JwtAuthenticationEntryPoint.class,
         JwtAccessDeniedHandler.class, GlobalExceptionHandler.class})
 class AdminShiftConfigSecurityTest {
@@ -46,6 +48,8 @@ class AdminShiftConfigSecurityTest {
     private DutyShiftService dutyShiftService;
     @MockitoBean
     private AdminConfigService adminConfigService;
+    @MockitoBean
+    private SystemConfigRepository systemConfigRepository;
     @MockitoBean
     private SystemLogService systemLogService;
     @MockitoBean
@@ -127,5 +131,17 @@ class AdminShiftConfigSecurityTest {
         mockMvc.perform(get("/api/v1/admin/config").with(as(UserRole.ADMIN)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.config.backupEscalationMinutes").value(3));
+    }
+
+    @Test
+    void publicEmergencyHotlineReturns200WithoutAuth() throws Exception {
+        when(systemConfigRepository.findById(SystemConfigRepository.CONFIG_ID)).thenReturn(java.util.Optional.of(
+                SystemConfig.builder().configId(1).unitName("Đơn vị Tâm lý").emergencyPhone("0900000115").build()));
+
+        mockMvc.perform(get("/api/v1/public/emergency-hotline"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.unitName").value("Đơn vị Tâm lý"))
+                .andExpect(jsonPath("$.data.emergencyPhone").value("0900000115"))
+                .andExpect(jsonPath("$.data.fallbackEmergencyPhone").value("115"));
     }
 }

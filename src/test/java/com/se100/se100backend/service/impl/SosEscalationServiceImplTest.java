@@ -214,4 +214,23 @@ class SosEscalationServiceImplTest {
         assertThat(service.escalateOverdueToSupervisor()).isEqualTo(1);
         verify(staffPushService).pushSosEscalation(List.of(1), StaffPushService.Kind.SOS_OVERDUE_ESCALATION, 5);
     }
+
+    @Test
+    void skipsBothEscalationScansWhenAnotherNodeHoldsAdvisoryLock() {
+        SosEscalationServiceImpl lockedService = new SosEscalationServiceImpl(
+                supportRequestRepository,
+                dutyShiftRepository,
+                userRepository,
+                notificationRepository,
+                mock(SystemConfigRepository.class),
+                systemLogService,
+                staffPushService,
+                null,
+                lockKey -> false
+        );
+
+        assertThat(lockedService.notifyBackupForUnacknowledged()).isZero();
+        assertThat(lockedService.escalateOverdueToSupervisor()).isZero();
+        verifyNoInteractions(supportRequestRepository, notificationRepository, staffPushService);
+    }
 }

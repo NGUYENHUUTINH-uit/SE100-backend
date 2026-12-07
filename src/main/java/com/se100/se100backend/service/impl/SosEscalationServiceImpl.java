@@ -7,6 +7,7 @@ import com.se100.se100backend.entity.SupportRequest;
 import com.se100.se100backend.entity.User;
 import com.se100.se100backend.enums.*;
 import com.se100.se100backend.repository.*;
+import com.se100.se100backend.service.SchedulerLockService;
 import com.se100.se100backend.service.SosEscalationService;
 import com.se100.se100backend.service.StaffPushService;
 import com.se100.se100backend.service.SystemLogService;
@@ -28,6 +29,8 @@ public class SosEscalationServiceImpl implements SosEscalationService {
 
     static final String ACTION_BACKUP_NOTIFIED = "SYSTEM_SOS_BACKUP_NOTIFIED";
     static final String ACTION_OVERDUE_ESCALATED = "SYSTEM_SOS_OVERDUE_ESCALATED";
+    static final long LOCK_KEY_BACKUP_ESCALATION = 100_001L;
+    static final long LOCK_KEY_OVERDUE_ESCALATION = 100_002L;
 
     private final SupportRequestRepository supportRequestRepository;
     private final DutyShiftRepository dutyShiftRepository;
@@ -36,6 +39,7 @@ public class SosEscalationServiceImpl implements SosEscalationService {
     private final SystemConfigRepository systemConfigRepository;
     private final SystemLogService systemLogService;
     private final StaffPushService staffPushService;
+    private final SchedulerLockService schedulerLockService;
     private final Clock clock;
 
     public SosEscalationServiceImpl(
@@ -48,7 +52,21 @@ public class SosEscalationServiceImpl implements SosEscalationService {
             StaffPushService staffPushService
     ) {
         this(supportRequestRepository, dutyShiftRepository, userRepository, notificationRepository,
-                systemConfigRepository, systemLogService, staffPushService, Clock.system(TimeConfig.DEFAULT_ZONE));
+                systemConfigRepository, systemLogService, staffPushService, Clock.system(TimeConfig.DEFAULT_ZONE), null);
+    }
+
+    public SosEscalationServiceImpl(
+            SupportRequestRepository supportRequestRepository,
+            DutyShiftRepository dutyShiftRepository,
+            UserRepository userRepository,
+            NotificationRepository notificationRepository,
+            SystemConfigRepository systemConfigRepository,
+            SystemLogService systemLogService,
+            StaffPushService staffPushService,
+            Clock clock
+    ) {
+        this(supportRequestRepository, dutyShiftRepository, userRepository, notificationRepository,
+                systemConfigRepository, systemLogService, staffPushService, clock, null);
     }
 
     @Autowired
@@ -60,7 +78,8 @@ public class SosEscalationServiceImpl implements SosEscalationService {
             SystemConfigRepository systemConfigRepository,
             SystemLogService systemLogService,
             StaffPushService staffPushService,
-            Clock clock
+            Clock clock,
+            SchedulerLockService schedulerLockService
     ) {
         this.supportRequestRepository = supportRequestRepository;
         this.dutyShiftRepository = dutyShiftRepository;
@@ -70,12 +89,17 @@ public class SosEscalationServiceImpl implements SosEscalationService {
         this.systemLogService = systemLogService;
         this.staffPushService = staffPushService;
         this.clock = clock != null ? clock : Clock.system(TimeConfig.DEFAULT_ZONE);
+        this.schedulerLockService = schedulerLockService;
     }
 
     @Override
     @Scheduled(fixedDelayString = "${app.sos.escalation-check-interval-ms:20000}")
     @Transactional
     public int notifyBackupForUnacknowledged() {
+        if (schedulerLockService != null && !schedulerLockService.tryAcquireTransactionLock(LOCK_KEY_BACKUP_ESCALATION)) {
+            log.debug("Bỏ qua quét backup escalation vì node khác đang giữ khóa");
+            return 0;
+        }
         LocalDateTime now = LocalDateTime.now(clock);
         int minutes = systemConfigRepository.findById(SystemConfigRepository.CONFIG_ID)
                 .map(c -> CounselorSosServiceImpl.positiveOr(c.getBackupEscalationMinutes(), CounselorSosServiceImpl.DEFAULT_BACKUP_MINUTES))
@@ -125,6 +149,10 @@ public class SosEscalationServiceImpl implements SosEscalationService {
     @Scheduled(fixedDelayString = "${app.sos.escalation-check-interval-ms:20000}")
     @Transactional
     public int escalateOverdueToSupervisor() {
+        if (schedulerLockService != null && !schedulerLockService.tryAcquireTransactionLock(LOCK_KEY_OVERDUE_ESCALATION)) {
+            log.debug("Bỏ qua quét overdue escalation vì node khác đang giữ khóa");
+            return 0;
+        }
         LocalDateTime now = LocalDateTime.now(clock);
         int minutes = systemConfigRepository.findById(SystemConfigRepository.CONFIG_ID)
                 .map(c -> CounselorSosServiceImpl.positiveOr(c.getOverdueMinutes(), CounselorSosServiceImpl.DEFAULT_OVERDUE_MINUTES))

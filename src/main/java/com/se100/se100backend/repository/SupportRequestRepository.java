@@ -116,6 +116,20 @@ public interface SupportRequestRepository extends JpaRepository<SupportRequest, 
                                                  @Param("sources") Collection<RequestSource> sources,
                                                  @Param("statuses") Collection<RequestStatus> statuses);
 
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("""
+            SELECT r FROM SupportRequest r
+            JOIN FETCH r.student
+            LEFT JOIN FETCH r.assignedTo
+            WHERE r.assignedTo.counselorId = :counselorId
+              AND r.source IN :sources
+              AND r.status IN :statuses
+              AND r.deletedAt IS NULL
+            """)
+    List<SupportRequest> findActiveAssignedForUpdate(@Param("counselorId") Integer counselorId,
+                                                     @Param("sources") Collection<RequestSource> sources,
+                                                     @Param("statuses") Collection<RequestStatus> statuses);
+
     // ---------- Thống kê báo cáo nhu cầu hỗ trợ (SE1-45, FR-47, FR-52) ----------
 
     @Query("""

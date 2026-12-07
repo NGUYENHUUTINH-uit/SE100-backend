@@ -21,6 +21,8 @@ public class DutyShiftViewResponse {
     Integer primaryCounselorId;
     Integer backupCounselorId;
     Integer escalationContactId;
+    boolean primaryInactive;
+    boolean backupInactive;
     LocalDateTime createdAt;
 
     CounselorRef primary;

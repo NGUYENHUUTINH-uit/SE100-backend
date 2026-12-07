@@ -3,22 +3,28 @@ package com.se100.se100backend.service.impl;
 import com.se100.se100backend.dto.PasswordPolicy;
 import com.se100.se100backend.dto.admin.*;
 import com.se100.se100backend.entity.Counselor;
+import com.se100.se100backend.entity.RequestAction;
 import com.se100.se100backend.entity.Student;
+import com.se100.se100backend.entity.SupportRequest;
 import com.se100.se100backend.entity.User;
 import com.se100.se100backend.enums.LogResult;
+import com.se100.se100backend.enums.RequestStatus;
 import com.se100.se100backend.enums.UserRole;
 import com.se100.se100backend.enums.UserStatus;
+import com.se100.se100backend.event.SosStatusUpdatedEvent;
 import com.se100.se100backend.exception.AppException;
 import com.se100.se100backend.exception.ErrorCode;
 import com.se100.se100backend.repository.*;
 import com.se100.se100backend.service.AdminUserService;
 import com.se100.se100backend.service.RefreshTokenService;
+import com.se100.se100backend.service.StaffPushService;
 import com.se100.se100backend.service.SystemLogService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.ArgumentCaptor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
@@ -244,6 +250,53 @@ class AdminUserServiceImplTest {
         assertThat(stats.getTotalByRole()).containsEntry(UserRole.STUDENT, 10L).containsEntry(UserRole.ADMIN, 0L);
         assertThat(stats.getTotalByStatus()).containsEntry(UserStatus.ACTIVE, 7L).containsEntry(UserStatus.SUSPENDED, 0L);
         assertThat(stats.getByRoleAndStatus().get(UserRole.CONTACT)).hasSize(4).containsValue(0L);
+    }
+
+    @Test
+    void updateStatus_lockingCounselorAutoReleasesActiveSosToNeedRecontact() {
+        User counselorUser = target(15, UserRole.COUNSELOR, UserStatus.ACTIVE);
+        Counselor lockedCounselor = Counselor.builder().counselorId(15).user(counselorUser).fullName("CV Bi Khoa").build();
+        User otherCounselor = User.builder().userId(16).username("cv16").role(UserRole.COUNSELOR).status(UserStatus.ACTIVE).build();
+        Student stu = Student.builder().studentId(30).studentCode("24520030").fullName("SV 30").build();
+        SupportRequest activeSos = SupportRequest.builder()
+                .requestId(90)
+                .requestCode("SOS-LOCK-90")
+                .student(stu)
+                .assignedTo(lockedCounselor)
+                .acknowledgedAt(java.time.LocalDateTime.now())
+                .status(RequestStatus.ACKNOWLEDGED)
+                .build();
+
+        SupportRequestRepository reqRepo = mock(SupportRequestRepository.class);
+        DutyShiftRepository shiftRepo = mock(DutyShiftRepository.class);
+        RequestActionRepository actionRepo = mock(RequestActionRepository.class);
+        NotificationRepository notiRepo = mock(NotificationRepository.class);
+        StaffPushService pushService = mock(StaffPushService.class);
+        ApplicationEventPublisher publisher = mock(ApplicationEventPublisher.class);
+        AdminUserServiceImpl wired = new AdminUserServiceImpl(
+                userRepository, counselorRepository, studentRepository,
+                mock(EmergencyContactRepository.class), deviceTokenRepository, refreshTokenService,
+                systemLogService, passwordEncoder, shiftRepo, reqRepo, actionRepo, notiRepo, pushService, publisher, null);
+
+        when(reqRepo.findActiveAssignedForUpdate(eq(15), any(), any())).thenReturn(List.of(activeSos));
+        when(userRepository.findActiveByRoleAndStatus(UserRole.COUNSELOR, UserStatus.ACTIVE))
+                .thenReturn(List.of(otherCounselor));
+        when(shiftRepo.countUpcomingByCounselor(eq(15), any())).thenReturn(2L);
+
+        wired.updateStatus(admin, 15, statusRequest(UserStatus.LOCKED));
+
+        assertThat(activeSos.getAssignedTo()).isNull();
+        assertThat(activeSos.getAcknowledgedAt()).isNull();
+        assertThat(activeSos.getStatus()).isEqualTo(RequestStatus.NEED_RECONTACT);
+        verify(reqRepo).save(activeSos);
+        verify(actionRepo).save(argThat((RequestAction a) ->
+                "AUTO_RELEASED".equals(a.getActionType()) && lockedCounselor.equals(a.getPerformedBy())));
+        verify(notiRepo).saveAll(anyList());
+        verify(pushService).pushSosEscalation(List.of(16), StaffPushService.Kind.SOS_BACKUP_ESCALATION, 90);
+        verify(publisher).publishEvent(argThat((SosStatusUpdatedEvent e) ->
+                e.getRequestId().equals(90) && "REOPENED_FOR_HANDOVER".equals(e.getUpdateKind())));
+        verify(systemLogService).log(eq(admin), eq(AdminUserServiceImpl.ACTION_CHANGE_STATUS), eq("Users"), eq(15),
+                eq(LogResult.SUCCESS), argThat(msg -> msg.contains("trả 1 sự kiện SOS") && msg.contains("2 ca trực")));
     }
 
     private static UserRepository.RoleStatusCount cell(UserRole role, UserStatus status, long total) {

@@ -256,6 +256,8 @@ public class DutyShiftServiceImpl implements DutyShiftService {
                 .primaryCounselorId(p.getCounselorId())
                 .backupCounselorId(b.getCounselorId())
                 .escalationContactId(esc != null ? esc.getUserId() : null)
+                .primaryInactive(p.getUser() == null || !p.getUser().isActive())
+                .backupInactive(b.getUser() == null || !b.getUser().isActive())
                 .createdAt(s.getCreatedAt())
                 .primary(DutyShiftViewResponse.CounselorRef.builder()
                         .counselorId(p.getCounselorId())

@@ -6,6 +6,7 @@ import com.se100.se100backend.entity.*;
 import com.se100.se100backend.enums.*;
 import com.se100.se100backend.repository.*;
 import com.se100.se100backend.service.DeviceTokenService;
+import com.se100.se100backend.service.EmailService;
 import com.se100.se100backend.service.EmergencyAlertDispatchService;
 import com.se100.se100backend.service.FcmPushService;
 import com.se100.se100backend.service.SharingPermissionService;
@@ -56,6 +57,8 @@ public class EmergencyAlertDispatchServiceImpl implements EmergencyAlertDispatch
     private final TransactionTemplate txTemplate;
     private final DutyShiftRepository dutyShiftRepository;
     private final StaffPushService staffPushService;
+    private final SystemConfigRepository systemConfigRepository;
+    private final EmailService emailService;
     private final Clock clock;
 
     public EmergencyAlertDispatchServiceImpl(
@@ -85,7 +88,45 @@ public class EmergencyAlertDispatchServiceImpl implements EmergencyAlertDispatch
                 transactionManager,
                 null,
                 null,
+                null,
+                null,
                 Clock.system(TimeConfig.DEFAULT_ZONE)
+        );
+    }
+
+    public EmergencyAlertDispatchServiceImpl(
+            SupportRequestRepository supportRequestRepository,
+            StudentConsentRepository studentConsentRepository,
+            EmergencyContactRepository emergencyContactRepository,
+            EmergencyAlertRepository emergencyAlertRepository,
+            NotificationRepository notificationRepository,
+            UserRepository userRepository,
+            SharingPermissionService sharingPermissionService,
+            DeviceTokenService deviceTokenService,
+            FcmPushService fcmPushService,
+            SystemLogService systemLogService,
+            PlatformTransactionManager transactionManager,
+            DutyShiftRepository dutyShiftRepository,
+            StaffPushService staffPushService,
+            Clock clock
+    ) {
+        this(
+                supportRequestRepository,
+                studentConsentRepository,
+                emergencyContactRepository,
+                emergencyAlertRepository,
+                notificationRepository,
+                userRepository,
+                sharingPermissionService,
+                deviceTokenService,
+                fcmPushService,
+                systemLogService,
+                transactionManager,
+                dutyShiftRepository,
+                staffPushService,
+                null,
+                null,
+                clock
         );
     }
 
@@ -104,6 +145,8 @@ public class EmergencyAlertDispatchServiceImpl implements EmergencyAlertDispatch
             PlatformTransactionManager transactionManager,
             DutyShiftRepository dutyShiftRepository,
             StaffPushService staffPushService,
+            SystemConfigRepository systemConfigRepository,
+            EmailService emailService,
             Clock clock
     ) {
         this.supportRequestRepository = supportRequestRepository;
@@ -118,6 +161,8 @@ public class EmergencyAlertDispatchServiceImpl implements EmergencyAlertDispatch
         this.systemLogService = systemLogService;
         this.dutyShiftRepository = dutyShiftRepository;
         this.staffPushService = staffPushService;
+        this.systemConfigRepository = systemConfigRepository;
+        this.emailService = emailService;
         this.clock = clock != null ? clock : Clock.system(TimeConfig.DEFAULT_ZONE);
         this.txTemplate = new TransactionTemplate(transactionManager);
         this.txTemplate.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
@@ -133,10 +178,23 @@ public class EmergencyAlertDispatchServiceImpl implements EmergencyAlertDispatch
         return clock != null ? clock : Clock.system(TimeConfig.DEFAULT_ZONE);
     }
 
+    private NotifyMethod resolveNotifyMethod() {
+        if (systemConfigRepository == null) {
+            return NotifyMethod.PUSH;
+        }
+        return systemConfigRepository.findById(SystemConfigRepository.CONFIG_ID)
+                .map(c -> c.getNotiMethod() != null ? c.getNotiMethod() : NotifyMethod.PUSH)
+                .orElse(NotifyMethod.PUSH);
+    }
+
     @Override
     @Async
     public void dispatchForSosAsync(Integer requestId, Integer studentId) {
         try {
+            NotifyMethod notiMethod = txTemplate.execute(status -> resolveNotifyMethod());
+            if (notiMethod == NotifyMethod.EMAIL) {
+                log.info("[SOS Dispatch] Cấu hình NotiMethod=EMAIL; Emergency_Contacts không lưu email nên vẫn gửi FCM Push tới người liên hệ (fallback NEED_RECONTACT nếu lỗi)");
+            }
             // Giao dịch 1: Kiểm tra consent, người liên hệ đủ điều kiện, tạo bản ghi PENDING và lấy token
             List<PreparedAlert> preparedAlerts = txTemplate.execute(status -> prepareAlerts(requestId, studentId));
             if (preparedAlerts == null || preparedAlerts.isEmpty()) {
@@ -184,41 +242,62 @@ public class EmergencyAlertDispatchServiceImpl implements EmergencyAlertDispatch
         }
     }
 
+    private record StudentUpdateContext(List<String> tokens, NotifyMethod notiMethod, String studentEmail) {}
+
     @Override
     @Async
     public void notifyStudentOnContactResponseAsync(Integer alertId, Integer requestId, Integer studentUserId) {
         try {
-            List<String> tokens = txTemplate.execute(status ->
-                    deviceTokenService.findByUserId(studentUserId).stream()
-                            .map(DeviceToken::getFcmToken)
-                            .toList()
-            );
-            if (tokens == null || tokens.isEmpty()) {
+            StudentUpdateContext ctx = txTemplate.execute(status -> {
+                List<String> tokens = deviceTokenService.findByUserId(studentUserId).stream()
+                        .map(DeviceToken::getFcmToken)
+                        .toList();
+                NotifyMethod method = resolveNotifyMethod();
+                String email = supportRequestRepository.findById(requestId)
+                        .map(SupportRequest::getStudent)
+                        .map(Student::getEmail)
+                        .orElse(null);
+                return new StudentUpdateContext(tokens, method, email);
+            });
+            if (ctx == null) {
                 return;
             }
-
-            FcmPushService.PushPayload payload = new FcmPushService.PushPayload(
-                    STUDENT_UPDATE_TITLE,
-                    STUDENT_UPDATE_BODY,
-                    Map.of("type", "SOS_STATUS_UPDATE", "requestId", String.valueOf(requestId)),
-                    FcmPushServiceImpl.CHANNEL_ID,
-                    STUDENT_UPDATE_TTL_MILLIS,
-                    true
-            );
-
+            List<String> tokens = ctx.tokens();
             boolean anySent = false;
             String lastError = null;
             List<String> invalidTokens = new ArrayList<>();
-            for (String token : tokens) {
-                FcmPushService.PushResult res = fcmPushService.sendNotification(token, payload);
-                switch (res.status()) {
-                    case SENT -> anySent = true;
-                    case INVALID_TOKEN -> {
-                        invalidTokens.add(token);
-                        lastError = res.errorCode();
+
+            if (tokens != null && !tokens.isEmpty()) {
+                FcmPushService.PushPayload payload = new FcmPushService.PushPayload(
+                        STUDENT_UPDATE_TITLE,
+                        STUDENT_UPDATE_BODY,
+                        Map.of("type", "SOS_STATUS_UPDATE", "requestId", String.valueOf(requestId)),
+                        FcmPushServiceImpl.CHANNEL_ID,
+                        STUDENT_UPDATE_TTL_MILLIS,
+                        true
+                );
+                for (String token : tokens) {
+                    FcmPushService.PushResult res = fcmPushService.sendNotification(token, payload);
+                    switch (res.status()) {
+                        case SENT -> anySent = true;
+                        case INVALID_TOKEN -> {
+                            invalidTokens.add(token);
+                            lastError = res.errorCode();
+                        }
+                        case NOT_CONFIGURED, FAILED -> lastError = res.errorCode();
                     }
-                    case NOT_CONFIGURED, FAILED -> lastError = res.errorCode();
                 }
+            }
+
+            if ((ctx.notiMethod() == NotifyMethod.EMAIL || !anySent)
+                    && emailService != null
+                    && ctx.studentEmail() != null
+                    && !ctx.studentEmail().isBlank()) {
+                emailService.sendEmergencyNotification(ctx.studentEmail(), STUDENT_UPDATE_TITLE, STUDENT_UPDATE_BODY);
+            }
+
+            if (tokens == null || tokens.isEmpty()) {
+                return;
             }
 
             final boolean finalSent = anySent;
@@ -240,7 +319,7 @@ public class EmergencyAlertDispatchServiceImpl implements EmergencyAlertDispatch
                         .type(NotificationType.CONTACT_ALERT)
                         .status(finalSent ? NotificationStatus.SENT : NotificationStatus.FAILED)
                         .errorCode(finalSent ? null : (finalError != null ? finalError : "FCM_FAILED"))
-                        .sentAt(finalSent ? now : null)
+                        .sentAt(now)
                         .build());
             });
         } catch (Exception ex) {
