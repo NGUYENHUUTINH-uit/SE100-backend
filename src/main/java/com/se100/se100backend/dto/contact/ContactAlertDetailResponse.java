@@ -17,6 +17,11 @@ public class ContactAlertDetailResponse {
     String requestCode;
     String studentName;
     String counselorInCharge;
+    String counselorPhone;
+    /** ASSIGNED_COUNSELOR | ON_DUTY_PRIMARY | SCHOOL_HOTLINE | EMERGENCY_FALLBACK */
+    String phoneSource;
+    boolean counselorAssigned;
+    boolean falseSos;
     LocalDateTime triggeredAt;
     LocalDateTime sentAt;
     DeliveryStatus deliveryStatus;

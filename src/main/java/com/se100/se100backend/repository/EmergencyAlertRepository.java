@@ -43,6 +43,7 @@ public interface EmergencyAlertRepository extends JpaRepository<EmergencyAlert, 
             JOIN FETCH a.request r
             JOIN FETCH r.student s
             LEFT JOIN FETCH r.assignedTo ac
+            LEFT JOIN FETCH ac.user
             JOIN FETCH a.contact c
             LEFT JOIN FETCH c.user cu
             WHERE a.alertId = :alertId AND a.deletedAt IS NULL

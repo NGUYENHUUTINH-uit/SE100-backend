@@ -50,12 +50,23 @@ public class CounselorSosResponse {
     String resolutionNote;
     LocalDateTime closedAt;
     boolean hasStudentCallLog;
+    Integer shiftId;
+    boolean hasMisclickNote;
+    int myActiveSosCount;
+    AlertSummaryItem alertSummary;
 
     /** Chỉ có ở màn chi tiết; danh sách để null */
     List<CallLogItem> callLogs;
     List<ActionItem> actions;
     List<AlertItem> alerts;
     List<UpdateItem> updates;
+
+    public record AlertSummaryItem(int total, int delivered, int failed, int blocked, int acknowledged,
+                                   int canHelp, int cannotHelp, boolean usedSchoolFallback) {
+        public static AlertSummaryItem empty() {
+            return new AlertSummaryItem(0, 0, 0, 0, 0, 0, 0, false);
+        }
+    }
 
     public record CallLogItem(Integer callId, CallTarget targetType, CallResult result, String note,
                               LocalDateTime calledAt, String calledByName) {}
