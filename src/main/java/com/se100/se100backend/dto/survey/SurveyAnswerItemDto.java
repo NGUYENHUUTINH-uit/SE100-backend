@@ -1,7 +1,6 @@
 package com.se100.se100backend.dto.survey;
 
 import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.NotNull;
 import lombok.*;
 import lombok.experimental.FieldDefaults;
 
@@ -17,6 +16,6 @@ public class SurveyAnswerItemDto {
     @NotBlank
     String optionId;
 
-    @NotNull
+    /** Bỏ qua giá trị client gửi: backend tự tra điểm theo optionId (giữ trường để app cũ không lỗi) */
     Integer score;
 }

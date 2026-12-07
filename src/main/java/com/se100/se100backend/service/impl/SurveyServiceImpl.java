@@ -77,6 +77,8 @@ public class SurveyServiceImpl implements SurveyService {
             throw new AppException(ErrorCode.SURVEY_ALREADY_EXISTS);
         }
 
+        validateSurveyStructure(request.getQuestions(), request.getScoringRules());
+
         String questionsJson;
         String scoringRulesJson;
         try {
@@ -204,6 +206,49 @@ public class SurveyServiceImpl implements SurveyService {
         return toResponse(survey);
     }
 
+    /**
+     * Quy chuẩn bộ khảo sát: id câu hỏi và id lựa chọn không trùng, điểm không âm,
+     * maxScore = tổng điểm cao nhất của mọi câu, các ngưỡng phủ kín [0, maxScore] không chồng, không hở.
+     */
+    static void validateSurveyStructure(List<SurveyQuestionDto> questions, ScoringRulesDto rules) {
+        Set<String> questionIds = new java.util.HashSet<>();
+        Set<String> optionIds = new java.util.HashSet<>();
+        int highestTotal = 0;
+        for (SurveyQuestionDto q : questions) {
+            if (!questionIds.add(q.getId())) {
+                throw new AppException(ErrorCode.SURVEY_INVALID_QUESTIONS, "Trùng id câu hỏi: " + q.getId());
+            }
+            int best = 0;
+            for (SurveyOptionDto o : q.getOptions()) {
+                if (!optionIds.add(o.getId())) {
+                    throw new AppException(ErrorCode.SURVEY_INVALID_QUESTIONS, "Trùng id lựa chọn: " + o.getId());
+                }
+                if (o.getScore() < 0) {
+                    throw new AppException(ErrorCode.SURVEY_INVALID_QUESTIONS, "Điểm lựa chọn không được âm: " + o.getId());
+                }
+                best = Math.max(best, o.getScore());
+            }
+            highestTotal += best;
+        }
+        if (!rules.getMaxScore().equals(highestTotal)) {
+            throw new AppException(ErrorCode.SURVEY_INVALID_SCORING,
+                    "maxScore phải bằng tổng điểm cao nhất của các câu (" + highestTotal + ")");
+        }
+        List<ScoreThresholdDto> sorted = rules.getThresholds().stream()
+                .sorted(java.util.Comparator.comparing(ScoreThresholdDto::getMinScore)).toList();
+        int expectedMin = 0;
+        for (ScoreThresholdDto t : sorted) {
+            if (t.getMinScore() != expectedMin || t.getMaxScore() < t.getMinScore()) {
+                throw new AppException(ErrorCode.SURVEY_INVALID_SCORING,
+                        "Các ngưỡng phải nối tiếp nhau từ 0, không chồng hoặc bỏ sót (lỗi tại ngưỡng bắt đầu " + t.getMinScore() + ")");
+            }
+            expectedMin = t.getMaxScore() + 1;
+        }
+        if (expectedMin - 1 != rules.getMaxScore()) {
+            throw new AppException(ErrorCode.SURVEY_INVALID_SCORING, "Ngưỡng cuối phải kết thúc ở maxScore (" + rules.getMaxScore() + ")");
+        }
+    }
+
     // =========================================================================
     // SE1-25 & SE1-26: THỰC HIỆN KHẢO SÁT & XEM KẾT QUẢ KHẢO SÁT
     // =========================================================================
@@ -228,10 +273,23 @@ public class SurveyServiceImpl implements SurveyService {
         List<SurveyQuestionDto> questions = parseQuestions(survey.getQuestions());
         ScoringRulesDto scoringRules = parseScoringRules(survey.getScoringRules());
 
-        // Kiểm tra tính đầy đủ: kiểm tra xem các câu hỏi bắt buộc có được trả lời không
-        Set<String> answeredQuestionIds = request.getAnswers().stream()
-                .map(SurveyAnswerItemDto::getQuestionId)
-                .collect(Collectors.toSet());
+        // Không tin điểm client gửi: tra điểm theo lựa chọn trong bộ đề, câu/lựa chọn lạ hoặc trả lời trùng câu thì từ chối
+        java.util.Map<String, SurveyQuestionDto> questionById = questions.stream()
+                .collect(Collectors.toMap(SurveyQuestionDto::getId, q -> q, (a, b) -> a));
+        Set<String> answeredQuestionIds = new java.util.HashSet<>();
+        List<SurveyAnswerItemDto> scoredAnswers = new java.util.ArrayList<>();
+        for (SurveyAnswerItemDto answer : request.getAnswers()) {
+            SurveyQuestionDto question = questionById.get(answer.getQuestionId());
+            if (question == null || !answeredQuestionIds.add(answer.getQuestionId())) {
+                throw new AppException(ErrorCode.SURVEY_INVALID_QUESTIONS, "Câu trả lời không khớp với bộ khảo sát hoặc bị trùng câu hỏi");
+            }
+            SurveyOptionDto option = question.getOptions().stream()
+                    .filter(o -> o.getId().equals(answer.getOptionId()))
+                    .findFirst()
+                    .orElseThrow(() -> new AppException(ErrorCode.SURVEY_INVALID_QUESTIONS, "Lựa chọn không thuộc câu hỏi " + answer.getQuestionId()));
+            scoredAnswers.add(SurveyAnswerItemDto.builder()
+                    .questionId(question.getId()).optionId(option.getId()).score(option.getScore()).build());
+        }
 
         boolean hasMissingRequired = questions.stream()
                 .filter(q -> Boolean.TRUE.equals(q.getIsRequired()))
@@ -244,7 +302,7 @@ public class SurveyServiceImpl implements SurveyService {
             status = SurveyResultStatus.INCOMPLETE;
         } else {
             status = SurveyResultStatus.COMPLETE;
-            int sum = request.getAnswers().stream()
+            int sum = scoredAnswers.stream()
                     .mapToInt(SurveyAnswerItemDto::getScore)
                     .sum();
             totalScore = (double) sum;
@@ -252,7 +310,7 @@ public class SurveyServiceImpl implements SurveyService {
 
         String responsesJson;
         try {
-            responsesJson = objectMapper.writeValueAsString(request.getAnswers());
+            responsesJson = objectMapper.writeValueAsString(scoredAnswers);
         } catch (JsonProcessingException e) {
             throw new AppException(ErrorCode.SURVEY_INVALID_QUESTIONS);
         }

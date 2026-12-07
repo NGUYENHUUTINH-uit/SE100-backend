@@ -302,12 +302,10 @@ class SurveyServiceImplTest {
             return r;
         });
 
-        // Nộp câu trả lời rỗng hoặc không có q1
+        // Không trả lời câu bắt buộc q1
         SubmitSurveyRequest request = SubmitSurveyRequest.builder()
                 .surveyId(10)
-                .answers(List.of(
-                        SurveyAnswerItemDto.builder().questionId("qOther").optionId("opt0").score(0).build()
-                ))
+                .answers(List.of())
                 .build();
 
         SurveyResultResponse response = surveyService.submitSurvey(studentUser, request);
@@ -472,5 +470,88 @@ class SurveyServiceImplTest {
         assertThatThrownBy(() -> surveyService.listAllResultsForStaff(adminUser, null, null, null)).isInstanceOf(AppException.class);
         User otherStudent = User.builder().userId(99).role(UserRole.STUDENT).status(UserStatus.ACTIVE).build();
         assertThatThrownBy(() -> surveyService.getResultDetail(otherStudent, 50)).isInstanceOf(AppException.class);
+    }
+
+    // ---------- Chấm điểm phía server & quy chuẩn bộ khảo sát ----------
+
+    private void stubSubmit() {
+        when(studentRepository.findById(3)).thenReturn(Optional.of(studentEntity));
+        when(surveyRepository.findBySurveyIdAndDeletedAtIsNull(10)).thenReturn(Optional.of(sampleApprovedSurvey()));
+        lenient().when(surveyResultRepository.save(any(com.se100.se100backend.entity.SurveyResult.class))).thenAnswer(invocation -> {
+            com.se100.se100backend.entity.SurveyResult r = invocation.getArgument(0);
+            r.setResultId(200);
+            r.setCreatedAt(LocalDateTime.now());
+            return r;
+        });
+    }
+
+    private SubmitSurveyRequest answer(String questionId, String optionId, int claimedScore) {
+        return SubmitSurveyRequest.builder().surveyId(10)
+                .answers(List.of(SurveyAnswerItemDto.builder().questionId(questionId).optionId(optionId).score(claimedScore).build()))
+                .build();
+    }
+
+    @Test
+    void submitSurvey_ignoresScoreSentByClient() {
+        stubSubmit();
+        // opt1 có điểm 0 trong bộ đề, client cố gửi 99
+        SurveyResultResponse response = surveyService.submitSurvey(studentUser, answer("q1", "opt1", 99));
+        assertThat(response.getScore()).isEqualTo(0.0);
+        assertThat(response.getLevel()).isEqualTo("Bình thường");
+    }
+
+    @Test
+    void submitSurvey_rejectsUnknownOptionOrQuestionOrDuplicate() {
+        stubSubmit();
+        assertThatThrownBy(() -> surveyService.submitSurvey(studentUser, answer("q1", "khong-co", 0)))
+                .isInstanceOf(AppException.class).extracting(ex -> ((AppException) ex).getErrorCode()).isEqualTo(ErrorCode.SURVEY_INVALID_QUESTIONS);
+        assertThatThrownBy(() -> surveyService.submitSurvey(studentUser, answer("q9", "opt1", 0)))
+                .isInstanceOf(AppException.class).extracting(ex -> ((AppException) ex).getErrorCode()).isEqualTo(ErrorCode.SURVEY_INVALID_QUESTIONS);
+        SubmitSurveyRequest duplicate = SubmitSurveyRequest.builder().surveyId(10).answers(List.of(
+                SurveyAnswerItemDto.builder().questionId("q1").optionId("opt1").build(),
+                SurveyAnswerItemDto.builder().questionId("q1").optionId("opt2").build())).build();
+        assertThatThrownBy(() -> surveyService.submitSurvey(studentUser, duplicate))
+                .isInstanceOf(AppException.class).extracting(ex -> ((AppException) ex).getErrorCode()).isEqualTo(ErrorCode.SURVEY_INVALID_QUESTIONS);
+        verify(surveyResultRepository, never()).save(any());
+    }
+
+    private static ScoreThresholdDto th(int min, int max) {
+        return ScoreThresholdDto.builder().minScore(min).maxScore(max).level("L" + min).description("d").build();
+    }
+
+    private void assertInvalid(CreateSurveyRequest request, ErrorCode code) {
+        assertThatThrownBy(() -> surveyService.createSurvey(adminUser, request))
+                .isInstanceOf(AppException.class).extracting(ex -> ((AppException) ex).getErrorCode()).isEqualTo(code);
+    }
+
+    @Test
+    void createSurvey_rejectsGapOverlapOrWrongMaxScore() {
+        CreateSurveyRequest gap = sampleRequest();
+        gap.getScoringRules().setThresholds(List.of(th(0, 0), th(2, 3)));
+        assertInvalid(gap, ErrorCode.SURVEY_INVALID_SCORING);
+
+        CreateSurveyRequest overlap = sampleRequest();
+        overlap.getScoringRules().setThresholds(List.of(th(0, 2), th(2, 3)));
+        assertInvalid(overlap, ErrorCode.SURVEY_INVALID_SCORING);
+
+        CreateSurveyRequest shortEnd = sampleRequest();
+        shortEnd.getScoringRules().setThresholds(List.of(th(0, 1), th(2, 2)));
+        assertInvalid(shortEnd, ErrorCode.SURVEY_INVALID_SCORING);
+
+        CreateSurveyRequest wrongMax = sampleRequest();
+        wrongMax.getScoringRules().setMaxScore(10);
+        assertInvalid(wrongMax, ErrorCode.SURVEY_INVALID_SCORING);
+        verify(surveyRepository, never()).save(any());
+    }
+
+    @Test
+    void createSurvey_rejectsDuplicateIdsAndNegativeScores() {
+        CreateSurveyRequest dupOption = sampleRequest();
+        dupOption.getQuestions().get(0).getOptions().get(1).setId("opt1");
+        assertInvalid(dupOption, ErrorCode.SURVEY_INVALID_QUESTIONS);
+
+        CreateSurveyRequest negative = sampleRequest();
+        negative.getQuestions().get(0).getOptions().get(0).setScore(-1);
+        assertInvalid(negative, ErrorCode.SURVEY_INVALID_QUESTIONS);
     }
 }

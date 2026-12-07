@@ -90,3 +90,14 @@ Còn lại (chưa làm): rút ngắn access token (đang 24 giờ), HTTPS khi de
 | `JPA_SHOW_SQL` | `false` | Bật `true` khi cần xem câu SQL lúc debug. |
 
 - Khi `MAIL_HOST` để trống, mã OTP đăng ký được in ra log. Chỉ dùng khi dev; deploy thật phải cấu hình SMTP.
+
+### Quy chuẩn bộ khảo sát
+Tạo trên web (Khảo sát → Tạo bộ khảo sát, có nút điền mẫu chuẩn) hoặc `POST /api/v1/surveys` (quản trị viên / chuyên viên).
+Bộ mới chờ duyệt; chỉ chuyên viên duyệt và kích hoạt. Backend từ chối (lỗi 6007/6008) nếu:
+- Trùng cặp tên + phiên bản với bộ đã có; thiếu câu hỏi, lựa chọn hoặc ngưỡng.
+- Trùng `id` câu hỏi, trùng `id` lựa chọn (trong cả bộ), hoặc điểm lựa chọn âm.
+- `maxScore` khác tổng điểm cao nhất của các câu.
+- Các ngưỡng không nối tiếp từ 0 tới `maxScore` (bị hở hoặc chồng nhau).
+
+Khi sinh viên nộp phiếu, backend **tự tra điểm theo `optionId`**, bỏ qua `score` app gửi lên; câu hỏi hoặc lựa chọn không thuộc bộ đề, hay trả lời trùng một câu, bị từ chối.
+Muốn sửa bộ đang dùng: tạo phiên bản mới cùng tên; kích hoạt bản mới sẽ tự tắt các bản cũ cùng tên.
