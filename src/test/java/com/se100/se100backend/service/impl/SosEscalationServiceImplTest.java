@@ -164,4 +164,54 @@ class SosEscalationServiceImplTest {
         assertThat(sos.getEscalatedToSupervisorAt()).isNull();
         verifyNoInteractions(notificationRepository, staffPushService);
     }
+
+    @Test
+    void skipsOutOfHoursSosWhenNoNightShiftCovering() {
+        sos.setIsOutOfHours(true);
+        sos.setShift(null);
+        when(dutyShiftRepository.findCovering(any())).thenReturn(List.of());
+
+        assertThat(service.notifyBackupForUnacknowledged()).isZero();
+        assertThat(sos.getBackupNotifiedAt()).isNull();
+        verifyNoInteractions(notificationRepository, staffPushService);
+    }
+
+    @Test
+    void escalatesOutOfHoursSosWhenNightShiftIsCovering() {
+        sos.setIsOutOfHours(true);
+        User nightBackup = User.builder().userId(19).role(UserRole.COUNSELOR).status(UserStatus.ACTIVE).build();
+        DutyShift nightShift = DutyShift.builder().shiftId(99)
+                .backupCounselor(Counselor.builder().counselorId(19).user(nightBackup).build()).build();
+        sos.setShift(nightShift);
+        when(dutyShiftRepository.findCovering(any())).thenReturn(List.of(nightShift));
+
+        assertThat(service.notifyBackupForUnacknowledged()).isEqualTo(1);
+        verify(staffPushService).pushSosEscalation(List.of(19), StaffPushService.Kind.SOS_BACKUP_ESCALATION, 5);
+    }
+
+    @Test
+    void lockedShiftBackupAndSupervisorFallBackToActivePool() {
+        User lockedBackup = User.builder().userId(9).role(UserRole.COUNSELOR).status(UserStatus.LOCKED).build();
+        User activeColleague = User.builder().userId(10).role(UserRole.COUNSELOR).status(UserStatus.ACTIVE).build();
+        User lockedSupervisor = User.builder().userId(20).role(UserRole.ADMIN).status(UserStatus.LOCKED).build();
+        User activeAdmin = User.builder().userId(1).role(UserRole.ADMIN).status(UserStatus.ACTIVE).build();
+
+        DutyShift shift = DutyShift.builder().shiftId(1)
+                .backupCounselor(Counselor.builder().counselorId(9).user(lockedBackup).build())
+                .escalationContact(lockedSupervisor)
+                .build();
+        when(dutyShiftRepository.findCovering(any())).thenReturn(List.of(shift));
+        when(userRepository.findActiveByRoleAndStatus(UserRole.COUNSELOR, UserStatus.ACTIVE))
+                .thenReturn(List.of(activeColleague));
+        when(userRepository.findActiveByRoleAndStatus(UserRole.ADMIN, UserStatus.ACTIVE))
+                .thenReturn(List.of(activeAdmin));
+
+        assertThat(service.notifyBackupForUnacknowledged()).isEqualTo(1);
+        verify(staffPushService).pushSosEscalation(List.of(10), StaffPushService.Kind.SOS_BACKUP_ESCALATION, 5);
+
+        when(supportRequestRepository.findIdsDueForOverdueEscalation(eq(RequestSource.STUDENT_SOS), eq(RequestStatus.PENDING), any()))
+                .thenReturn(List.of(5));
+        assertThat(service.escalateOverdueToSupervisor()).isEqualTo(1);
+        verify(staffPushService).pushSosEscalation(List.of(1), StaffPushService.Kind.SOS_OVERDUE_ESCALATION, 5);
+    }
 }

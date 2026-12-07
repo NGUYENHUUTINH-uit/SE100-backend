@@ -208,5 +208,64 @@ class EmergencyAlertDispatchServiceImplTest {
         verify(deviceTokenService).deleteInvalidToken("dead-token");
         verify(systemLogService).log(isNull(), eq("FCM_TOKEN_PRUNED"), eq("Device_Tokens"), eq(21), eq(LogResult.SUCCESS), anyString());
         assertEquals(DeliveryStatus.FAILED, saved.getDeliveryStatus());
+        assertNotNull(saved.getSentAt());
+    }
+
+    @Test
+    void dispatch_priority2GetsAlternateReason_andTotalFailureMarksSosNeedRecontact() {
+        when(supportRequestRepository.findById(100)).thenReturn(Optional.of(sosRequest));
+        when(supportRequestRepository.findByIdForUpdate(100)).thenReturn(Optional.of(sosRequest));
+        when(studentConsentRepository.findByStudentStudentIdOrderByConsentedAtDescConsentIdDesc(1)).thenReturn(List.of());
+        when(emergencyContactRepository.findActiveByStudentId(1)).thenReturn(List.of(contact1, contact2));
+        when(sharingPermissionService.canReceiveAlerts(any())).thenReturn(true);
+        when(emergencyAlertRepository.findByRequestRequestIdAndContactContactIdAndDeletedAtIsNull(anyInt(), anyInt()))
+                .thenReturn(Optional.empty());
+
+        java.util.Map<Integer, EmergencyAlert> savedById = new java.util.HashMap<>();
+        when(emergencyAlertRepository.saveAndFlush(any(EmergencyAlert.class))).thenAnswer(inv -> {
+            EmergencyAlert a = inv.getArgument(0);
+            int id = a.getContact().getContactId() + 500;
+            a.setAlertId(id);
+            savedById.put(id, a);
+            return a;
+        });
+        when(emergencyAlertRepository.findById(511)).thenAnswer(inv -> Optional.of(savedById.get(511)));
+        when(emergencyAlertRepository.findById(512)).thenAnswer(inv -> Optional.of(savedById.get(512)));
+        when(emergencyAlertRepository.findActiveContactAlertsWithUserByRequestId(100))
+                .thenAnswer(inv -> List.copyOf(savedById.values()));
+        when(deviceTokenService.findByUserId(anyInt())).thenReturn(List.of());
+
+        service.dispatchForSosAsync(100, 1);
+
+        assertNull(savedById.get(511).getAlternateRecipientReason());
+        assertNotNull(savedById.get(512).getAlternateRecipientReason());
+        assertEquals(DeliveryStatus.FAILED, savedById.get(511).getDeliveryStatus());
+        assertEquals(DeliveryStatus.FAILED, savedById.get(512).getDeliveryStatus());
+        assertNotNull(savedById.get(511).getSentAt());
+        assertEquals(RequestStatus.NEED_RECONTACT, sosRequest.getStatus());
+        verify(systemLogService).log(isNull(), eq("SOS_MARKED_NEED_RECONTACT"), eq("SupportRequest"), eq(100), eq(LogResult.SUCCESS), anyString());
+    }
+
+    @Test
+    void notifyContactsOnSosUpdate_sendsContactAlertUpdateToDeliveredContactsOnly() {
+        EmergencyAlert delivered = EmergencyAlert.builder()
+                .alertId(511).request(sosRequest).contact(contact1).deliveryStatus(DeliveryStatus.DELIVERED).build();
+        EmergencyAlert failed = EmergencyAlert.builder()
+                .alertId(512).request(sosRequest).contact(contact2).deliveryStatus(DeliveryStatus.FAILED).build();
+        when(emergencyAlertRepository.findActiveContactAlertsWithUserByRequestId(100)).thenReturn(List.of(delivered, failed));
+        when(deviceTokenService.findByUserId(21)).thenReturn(List.of(
+                DeviceToken.builder().fcmToken("good-tok").build(),
+                DeviceToken.builder().fcmToken("dead-tok").build()));
+        when(fcmPushService.sendNotification(eq("good-tok"), any())).thenReturn(FcmPushService.PushResult.sent());
+        when(fcmPushService.sendNotification(eq("dead-tok"), any())).thenReturn(FcmPushService.PushResult.invalidToken("UNREGISTERED"));
+
+        service.notifyContactsOnSosUpdateAsync(100, "FALSE_SOS", "Đính chính SOS", "Sinh viên an toàn");
+
+        verify(fcmPushService).sendNotification(eq("good-tok"), argThat(p ->
+                "CONTACT_ALERT_UPDATE".equals(p.data().get("type"))
+                        && "511".equals(p.data().get("alertId"))
+                        && "FALSE_SOS".equals(p.data().get("updateKind"))));
+        verify(deviceTokenService).deleteInvalidToken("dead-tok");
+        verify(deviceTokenService, never()).findByUserId(22);
     }
 }

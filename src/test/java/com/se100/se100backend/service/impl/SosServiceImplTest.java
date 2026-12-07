@@ -57,6 +57,12 @@ class SosServiceImplTest {
         @Mock
         private ApplicationEventPublisher eventPublisher;
 
+        @Mock
+        private com.se100.se100backend.repository.DutyShiftRepository dutyShiftRepository;
+
+        @Mock
+        private com.se100.se100backend.repository.ServiceHourRepository serviceHourRepository;
+
         @InjectMocks
         private SosServiceImpl sosService;
 
@@ -357,5 +363,73 @@ class SosServiceImplTest {
         // Status remains PENDING so it doesn't violate ck_req_close constraint
         assertEquals(RequestStatus.PENDING, active.getStatus());
         assertTrue(active.getDescription().contains("BÁO BẤM NHẦM"));
+    }
+
+    @Test
+    void triggerSosUsesServerVnClockAndAttachesCoveringShiftAtT0() {
+        java.time.Clock vn0900 = java.time.Clock.fixed(
+                java.time.ZonedDateTime.of(2026, 12, 7, 9, 0, 0, 0, com.se100.se100backend.config.TimeConfig.DEFAULT_ZONE).toInstant(),
+                com.se100.se100backend.config.TimeConfig.DEFAULT_ZONE);
+        SosServiceImpl zonedService = new SosServiceImpl(
+                supportRequestRepository, studentRepository, emergencyContactRepository, null,
+                requestUpdateRepository, serviceHourRepository, dutyShiftRepository,
+                systemLogService, eventPublisher, vn0900);
+
+        User cUser = User.builder().userId(7).role(UserRole.COUNSELOR).status(UserStatus.ACTIVE).build();
+        com.se100.se100backend.entity.Counselor primary = com.se100.se100backend.entity.Counselor.builder()
+                .counselorId(7).user(cUser).fullName("ThS. Trực").build();
+        com.se100.se100backend.entity.DutyShift shift = com.se100.se100backend.entity.DutyShift.builder()
+                .shiftId(33).primaryCounselor(primary).build();
+
+        when(studentRepository.findById(101)).thenReturn(Optional.of(student));
+        when(supportRequestRepository.findByStudentAndIdempotencyKey(eq(student), anyString())).thenReturn(Optional.empty());
+        when(supportRequestRepository.findTopByStudentAndSourceAndStatusInOrderByCreatedAtDesc(
+                eq(student), eq(RequestSource.STUDENT_SOS), any())).thenReturn(Optional.empty());
+        when(serviceHourRepository.findAllByOrderByDayOfWeekAsc()).thenReturn(List.of(
+                com.se100.se100backend.entity.ServiceHour.builder()
+                        .dayOfWeek(1).openTime(java.time.LocalTime.of(8, 0)).closeTime(java.time.LocalTime.of(17, 0)).build()));
+        when(dutyShiftRepository.findCovering(LocalDateTime.of(2026, 12, 7, 9, 0))).thenReturn(List.of(shift));
+        when(supportRequestRepository.saveAndFlush(any(SupportRequest.class))).thenAnswer(inv -> {
+            SupportRequest r = inv.getArgument(0);
+            r.setRequestId(701);
+            return r;
+        });
+
+        // Client đồng hồ sai (+12 tiếng sang đêm), nhưng server VN là 09:00 sáng T2 -> vẫn phải là TRONG GIỜ & gắn shiftId=33
+        TriggerSosRequest req = TriggerSosRequest.builder()
+                .idempotencyKey("vn-clock-test")
+                .triggeredAt(LocalDateTime.of(2026, 12, 7, 23, 30))
+                .build();
+
+        SosResponse res = zonedService.triggerSos(studentUser, req);
+
+        assertEquals(701, res.getRequestId());
+        verify(supportRequestRepository).saveAndFlush(argThat(r -> r.getShift() == shift && !Boolean.TRUE.equals(r.getIsOutOfHours())));
+    }
+
+    @Test
+    void triggerSosHandlesConcurrentDifferentIdempotencyKeyViaActiveFallback() {
+        when(studentRepository.findById(101)).thenReturn(Optional.of(student));
+        when(emergencyContactRepository.findActiveByStudentId(101)).thenReturn(List.of(primaryContact));
+        SupportRequest activeFromOtherDevice = SupportRequest.builder()
+                .requestId(889).requestCode("SOS-20261207-RACE01")
+                .status(RequestStatus.PENDING).source(RequestSource.STUDENT_SOS).student(student).build();
+        when(supportRequestRepository.findByStudentAndIdempotencyKey(eq(student), eq("second-key")))
+                .thenReturn(Optional.empty());
+        when(supportRequestRepository.findTopByStudentAndSourceAndStatusInOrderByCreatedAtDesc(
+                eq(student), eq(RequestSource.STUDENT_SOS), any()))
+                .thenReturn(Optional.empty())
+                .thenReturn(Optional.of(activeFromOtherDevice));
+        when(supportRequestRepository.saveAndFlush(any(SupportRequest.class)))
+                .thenThrow(new DataIntegrityViolationException("uq_req_student_active_sos"));
+
+        TriggerSosRequest req = TriggerSosRequest.builder()
+                .idempotencyKey("second-key").latitude(10.87).longitude(106.80).build();
+
+        SosResponse res = sosService.triggerSos(studentUser, req);
+
+        assertEquals(889, res.getRequestId());
+        assertEquals(10.87, activeFromOtherDevice.getLatitude());
+        verify(supportRequestRepository).save(activeFromOtherDevice);
     }
 }
