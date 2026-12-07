@@ -109,7 +109,7 @@ public class CounselorAlertServiceImpl implements CounselorAlertService {
         SupportProfile profile = body.getProfileId() == null ? null :
                 supportProfileRepository.findById(body.getProfileId()).orElse(null);
 
-        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime now = LocalDateTime.now(com.se100.se100backend.config.TimeConfig.DEFAULT_ZONE);
         SupportRequest req;
         if (body.getRequestId() != null) {
             req = supportRequestRepository.findById(body.getRequestId())
@@ -119,27 +119,41 @@ public class CounselorAlertServiceImpl implements CounselorAlertService {
                 throw new AppException(ErrorCode.EVENT_ALREADY_CLOSED);
             }
         } else {
-            req = supportRequestRepository.saveAndFlush(SupportRequest.builder()
+            // fn_request_rules: INSERT bắt buộc Status = 'PENDING'; ck_req_severity_audit: có SeverityLevel phải có decidedBy/At
+            SupportRequest created = supportRequestRepository.saveAndFlush(SupportRequest.builder()
                     .requestCode(generateCode())
                     .student(student)
                     .profile(profile)
                     .createdBy(counselorUser)
                     .assignedTo(counselor)
                     .source(RequestSource.COUNSELOR_INITIATED)
-                    .status(RequestStatus.ACKNOWLEDGED)
+                    .status(RequestStatus.PENDING)
                     .severityLevel(SeverityLevel.EMERGENCY)
-                    .acknowledgedAt(now)
+                    .severityDecidedBy(counselor)
+                    .severityDecidedAt(now)
                     .description(body.getReason().trim())
                     .contactPhone(student.getPhoneNumber())
                     .build());
+            created.setStatus(RequestStatus.ACKNOWLEDGED);
+            created.setAcknowledgedAt(now);
+            req = supportRequestRepository.saveAndFlush(created);
         }
 
+        List<EmergencyContact> activeContacts = emergencyContactRepository.findActiveByStudentId(student.getStudentId());
         Map<Integer, EmergencyContact> contactMap = new HashMap<>();
-        for (EmergencyContact c : emergencyContactRepository.findActiveByStudentId(student.getStudentId())) {
+        EmergencyContact eligiblePrimary = null;
+        for (EmergencyContact c : activeContacts) {
             contactMap.put(c.getContactId(), c);
+            if (Integer.valueOf(1).equals(c.getPriority())
+                    && Boolean.TRUE.equals(c.getIsVerified())
+                    && Boolean.TRUE.equals(c.getAlertPermission())) {
+                eligiblePrimary = c;
+            }
         }
 
         int createdCount = 0;
+        boolean anyContactDelivered = false;
+        int failedContacts = 0;
         for (Integer contactId : contactIds) {
             EmergencyContact contact = contactMap.get(contactId);
             if (contact == null || !Boolean.TRUE.equals(contact.getIsVerified())
@@ -152,13 +166,23 @@ public class CounselorAlertServiceImpl implements CounselorAlertService {
                 continue;
             }
 
+            String alternateReason = hasText(body.getAlternateReason()) ? body.getAlternateReason().trim() : null;
+            if (Integer.valueOf(2).equals(contact.getPriority()) && eligiblePrimary != null && alternateReason == null) {
+                if (contactIds.contains(eligiblePrimary.getContactId())) {
+                    alternateReason = "Gửi cảnh báo song song cùng người liên hệ chính";
+                } else {
+                    throw new AppException(ErrorCode.INVALID_REQUEST,
+                            "Khi bỏ qua người liên hệ chính (ưu tiên 1), vui lòng nhập lý do chọn người thay thế");
+                }
+            }
+
             EmergencyAlert alert = emergencyAlertRepository.save(EmergencyAlert.builder()
                     .request(req)
                     .recipientType(RecipientType.CONTACT)
                     .contact(contact)
                     .sharingBasis(SharingBasis.CONSENT)
                     .usedSchoolFallback(false)
-                    .alternateRecipientReason(hasText(body.getAlternateReason()) ? body.getAlternateReason().trim() : null)
+                    .alternateRecipientReason(alternateReason)
                     .deliveryStatus(DeliveryStatus.PENDING)
                     .expiresAt(now.plusMinutes(15))
                     .createdBy(counselorUser)
@@ -177,6 +201,11 @@ public class CounselorAlertServiceImpl implements CounselorAlertService {
             alert.setDeliveryStatus(anySent ? DeliveryStatus.DELIVERED : DeliveryStatus.FAILED);
             alert.setSentAt(now);
             emergencyAlertRepository.save(alert);
+            if (anySent) {
+                anyContactDelivered = true;
+            } else {
+                failedContacts++;
+            }
             createdCount++;
         }
 
@@ -193,6 +222,9 @@ public class CounselorAlertServiceImpl implements CounselorAlertService {
                     .createdBy(counselorUser)
                     .build());
             createdCount++;
+        } else if (failedContacts > 0 && !anyContactDelivered && req.getStatus() != RequestStatus.CLOSED) {
+            req.setStatus(RequestStatus.NEED_RECONTACT);
+            supportRequestRepository.save(req);
         }
 
         requestActionRepository.save(RequestAction.builder()

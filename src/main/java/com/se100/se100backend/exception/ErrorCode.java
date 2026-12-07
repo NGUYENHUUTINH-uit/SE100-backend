@@ -79,6 +79,10 @@ public enum ErrorCode {
     SOS_NOT_ASSIGNEE(5010, "Chỉ chuyên viên đang phụ trách mới được thao tác trên sự kiện này", HttpStatus.FORBIDDEN),
     SOS_ALREADY_MARKED_FALSE(5011, "Sự kiện đã được đánh dấu bấm nhầm", HttpStatus.BAD_REQUEST),
     HANDOVER_TARGET_INVALID(5012, "Người nhận bàn giao phải là một chuyên viên khác đang hoạt động", HttpStatus.BAD_REQUEST),
+    SHIFT_NOT_FOUND(5013, "Không tìm thấy ca trực", HttpStatus.NOT_FOUND),
+    SHIFT_INVALID(5014, "Thông tin ca trực không hợp lệ", HttpStatus.BAD_REQUEST),
+    SHIFT_OVERLAP(5015, "Ca này trùng giờ với một ca đã có, vui lòng sửa ca cũ hoặc chọn giờ khác", HttpStatus.CONFLICT),
+    CONFIG_INVALID(5016, "Giá trị cấu hình vận hành không hợp lệ", HttpStatus.BAD_REQUEST),
 
     // Lỗi Khảo sát tâm lý (60xx) - SE1-24, SE1-25, SE1-26
     SURVEY_NOT_FOUND(6001, "Không tìm thấy bộ khảo sát", HttpStatus.NOT_FOUND),

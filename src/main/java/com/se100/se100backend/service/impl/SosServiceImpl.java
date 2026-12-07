@@ -1,8 +1,11 @@
 package com.se100.se100backend.service.impl;
 
+import com.se100.se100backend.config.TimeConfig;
 import com.se100.se100backend.dto.sos.AddSosNoteRequest;
 import com.se100.se100backend.dto.sos.SosResponse;
 import com.se100.se100backend.dto.sos.TriggerSosRequest;
+import com.se100.se100backend.entity.Counselor;
+import com.se100.se100backend.entity.DutyShift;
 import com.se100.se100backend.entity.EmergencyContact;
 import com.se100.se100backend.entity.RequestUpdate;
 import com.se100.se100backend.entity.Student;
@@ -14,6 +17,7 @@ import com.se100.se100backend.enums.RequestStatus;
 import com.se100.se100backend.event.SosAlertTriggeredEvent;
 import com.se100.se100backend.exception.AppException;
 import com.se100.se100backend.exception.ErrorCode;
+import com.se100.se100backend.repository.DutyShiftRepository;
 import com.se100.se100backend.repository.EmergencyAlertRepository;
 import com.se100.se100backend.repository.EmergencyContactRepository;
 import com.se100.se100backend.repository.RequestUpdateRepository;
@@ -30,6 +34,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.security.SecureRandom;
+import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
@@ -47,8 +52,10 @@ public class SosServiceImpl implements SosService {
     private final EmergencyAlertRepository emergencyAlertRepository;
     private final RequestUpdateRepository requestUpdateRepository;
     private final ServiceHourRepository serviceHourRepository;
+    private final DutyShiftRepository dutyShiftRepository;
     private final SystemLogService systemLogService;
     private final ApplicationEventPublisher eventPublisher;
+    private final Clock clock;
 
     private static final String CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
     private static final int CODE_RANDOM_LENGTH = 6;
@@ -100,28 +107,31 @@ public class SosServiceImpl implements SosService {
             return buildSosResponse(existing, student);
         }
 
-        // 3. Chuẩn bị thông tin tạo mới sự kiện SOS
+        // 3. Chuẩn bị thông tin tạo mới sự kiện SOS (giờ phục vụ & ca trực luôn dùng giờ chuẩn Việt Nam trên server)
         for (int attempt = 1; attempt <= MAX_CODE_GENERATION_RETRIES; attempt++) {
             String requestCode = generateSosRequestCode();
             if (supportRequestRepository.existsByRequestCode(requestCode)) {
                 continue;
             }
 
+            LocalDateTime serverNow = LocalDateTime.now(effectiveClock());
             LocalDateTime clientTriggerTime = request.getTriggeredAt() != null
                     ? request.getTriggeredAt()
-                    : LocalDateTime.now();
+                    : serverNow;
+            DutyShift coveringShift = resolveCoveringShift(serverNow);
 
             SupportRequest entity = SupportRequest.builder()
                     .requestCode(requestCode)
                     .idempotencyKey(request.getIdempotencyKey())
                     .student(student)
                     .createdBy(studentUser)
+                    .shift(coveringShift)
                     .source(RequestSource.STUDENT_SOS)
                     .status(RequestStatus.PENDING)
                     .latitude(request.getLatitude())
                     .longitude(request.getLongitude())
                     .triggeredAt(clientTriggerTime)
-                    .isOutOfHours(isOutsideServiceHours(clientTriggerTime))
+                    .isOutOfHours(isOutsideServiceHours(serverNow))
                     .contactPhone(student.getPhoneNumber())
                     .description("Tín hiệu khẩn cấp SOS từ ứng dụng sinh viên")
                     .build();
@@ -140,13 +150,25 @@ public class SosServiceImpl implements SosService {
 
                 return buildSosResponse(saved, student);
             } catch (DataIntegrityViolationException ex) {
-                // Bắt xung đột idempotencyKey đồng thời từ nhiều luồng
-                log.warn("Xung đột khóa đồng thời khi lưu SOS cho studentId={}, thử tìm lại bản ghi cũ",
+                // Bắt xung đột idempotencyKey hoặc uq_req_student_active_sos khi 2 luồng chạy đồng thời
+                log.warn("Xung đột khóa đồng thời khi lưu SOS cho studentId={}, thử tìm lại bản ghi hiện hành",
                         student.getStudentId());
                 Optional<SupportRequest> concurrentSaved = supportRequestRepository.findByStudentAndIdempotencyKey(
                         student, request.getIdempotencyKey());
                 if (concurrentSaved.isPresent()) {
                     return buildSosResponse(concurrentSaved.get(), student);
+                }
+                Optional<SupportRequest> concurrentActive = supportRequestRepository
+                        .findTopByStudentAndSourceAndStatusInOrderByCreatedAtDesc(
+                                student, RequestSource.STUDENT_SOS, ACTIVE_STATUSES);
+                if (concurrentActive.isPresent()) {
+                    SupportRequest active = concurrentActive.get();
+                    if (request.getLatitude() != null && request.getLongitude() != null) {
+                        active.setLatitude(request.getLatitude());
+                        active.setLongitude(request.getLongitude());
+                        supportRequestRepository.save(active);
+                    }
+                    return buildSosResponse(active, student);
                 }
                 if (attempt == MAX_CODE_GENERATION_RETRIES) {
                     throw new AppException(ErrorCode.DATA_CONFLICT,
@@ -156,6 +178,28 @@ public class SosServiceImpl implements SosService {
         }
 
         throw new AppException(ErrorCode.DATA_CONFLICT, "Không thể tạo sự kiện SOS vào lúc này. Vui lòng thử lại.");
+    }
+
+    private java.time.Clock effectiveClock() {
+        return clock != null ? clock : java.time.Clock.system(TimeConfig.DEFAULT_ZONE);
+    }
+
+    private DutyShift resolveCoveringShift(LocalDateTime serverNow) {
+        if (dutyShiftRepository == null || serverNow == null) {
+            return null;
+        }
+        List<DutyShift> shifts = dutyShiftRepository.findCovering(serverNow);
+        if (shifts == null || shifts.isEmpty()) {
+            return null;
+        }
+        return shifts.stream()
+                .filter(shift -> isCounselorActive(shift.getPrimaryCounselor()) || isCounselorActive(shift.getBackupCounselor()))
+                .findFirst()
+                .orElse(shifts.getFirst());
+    }
+
+    private static boolean isCounselorActive(Counselor counselor) {
+        return counselor != null && counselor.getUser() != null && counselor.getUser().isActive();
     }
 
     private boolean isOutsideServiceHours(LocalDateTime moment) {
@@ -220,7 +264,7 @@ public class SosServiceImpl implements SosService {
 
         // 2. Nối vào description của SupportRequest để hiển thị ngay trên danh sách
         String currentDesc = activeSos.getDescription() != null ? activeSos.getDescription() : "";
-        String timePrefix = "[" + LocalDateTime.now().format(DateTimeFormatter.ofPattern("HH:mm:ss")) + "] ";
+        String timePrefix = "[" + LocalDateTime.now(effectiveClock()).format(DateTimeFormatter.ofPattern("HH:mm:ss")) + "] ";
         activeSos.setDescription((currentDesc.isEmpty() ? "" : currentDesc + "\n") + timePrefix + noteContent);
         SupportRequest saved = supportRequestRepository.saveAndFlush(activeSos);
 
@@ -247,7 +291,7 @@ public class SosServiceImpl implements SosService {
 
     private String generateSosRequestCode() {
         StringBuilder sb = new StringBuilder("SOS-");
-        sb.append(LocalDate.now().format(DATE_FORMATTER)).append("-");
+        sb.append(LocalDate.now(effectiveClock()).format(DATE_FORMATTER)).append("-");
         for (int i = 0; i < CODE_RANDOM_LENGTH; i++) {
             int index = secureRandom.nextInt(CODE_ALPHABET.length());
             sb.append(CODE_ALPHABET.charAt(index));

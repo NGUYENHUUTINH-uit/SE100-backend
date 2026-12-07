@@ -23,8 +23,9 @@ public class SosAlertEventListener {
     public void handleSosAlertTriggered(SosAlertTriggeredEvent event) {
         Integer requestId = event.getRequest().getRequestId();
         Integer studentId = event.getStudent().getStudentId();
-        log.info("SOS event committed: requestId={}, studentId={}. Dispatching FCM async (SE1-72).",
+        log.info("SOS event committed: requestId={}, studentId={}. Dispatching Contact FCM & T0 Staff Push async.",
                 requestId, studentId);
         emergencyAlertDispatchService.dispatchForSosAsync(requestId, studentId);
+        emergencyAlertDispatchService.notifyStaffOnNewSosAsync(requestId);
     }
 }

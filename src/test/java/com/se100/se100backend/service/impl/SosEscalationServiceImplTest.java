@@ -67,7 +67,7 @@ class SosEscalationServiceImplTest {
 
     @Test
     void notifiesShiftBackupAndStampsEvent() {
-        User backupUser = User.builder().userId(9).build();
+        User backupUser = User.builder().userId(9).role(UserRole.COUNSELOR).status(UserStatus.ACTIVE).build();
         DutyShift shift = DutyShift.builder().shiftId(1).backupCounselor(Counselor.builder().counselorId(9).user(backupUser).build()).build();
         when(dutyShiftRepository.findCovering(any())).thenReturn(List.of(shift));
 
@@ -127,7 +127,7 @@ class SosEscalationServiceImplTest {
     @Test
     void overdueNotifiesShiftEscalationContact() {
         dueForOverdue();
-        User supervisor = User.builder().userId(20).build();
+        User supervisor = User.builder().userId(20).role(UserRole.ADMIN).status(UserStatus.ACTIVE).build();
         sos.setShift(DutyShift.builder().shiftId(1).escalationContact(supervisor).build());
 
         assertThat(service.escalateOverdueToSupervisor()).isEqualTo(1);

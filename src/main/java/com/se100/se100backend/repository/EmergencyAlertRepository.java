@@ -11,6 +11,8 @@ import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
 import java.time.LocalDateTime;
+import java.util.Collection;
+import java.util.List;
 import java.util.Optional;
 
 @Repository
@@ -48,6 +50,24 @@ public interface EmergencyAlertRepository extends JpaRepository<EmergencyAlert, 
     Optional<EmergencyAlert> findByIdWithDetails(@Param("alertId") Integer alertId);
 
     boolean existsByRequestRequestIdAndCanHelpIsNotNullAndDeletedAtIsNull(Integer requestId);
+
+    @Query("""
+            SELECT a FROM EmergencyAlert a
+            JOIN FETCH a.contact c
+            JOIN FETCH c.user cu
+            WHERE a.request.requestId = :requestId
+              AND a.deletedAt IS NULL
+            ORDER BY c.priority ASC
+            """)
+    List<EmergencyAlert> findActiveContactAlertsWithUserByRequestId(@Param("requestId") Integer requestId);
+
+    @Query("""
+            SELECT a.request.requestId, a.deliveryStatus, a.recipientAck, a.canHelp, a.usedSchoolFallback
+            FROM EmergencyAlert a
+            WHERE a.deletedAt IS NULL
+              AND a.request.requestId IN :requestIds
+            """)
+    List<Object[]> findAlertSummariesByRequestIds(@Param("requestIds") Collection<Integer> requestIds);
 
     /**
      * FR-09 / US07: sinh viên thu hồi quyền thì hủy mọi cảnh báo CHƯA gửi tới người liên hệ đó.

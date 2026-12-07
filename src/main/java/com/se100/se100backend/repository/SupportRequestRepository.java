@@ -80,10 +80,11 @@ public interface SupportRequestRepository extends JpaRepository<SupportRequest, 
             @Param("studentId") Integer studentId
     );
 
-    /** SOS quá hạn chưa ai tiếp nhận và chưa báo dự phòng (FR-29). Chỉ lấy ID, xử lý từng dòng có khóa. */
+    /** SOS quá hạn chưa ai tiếp nhận và chưa báo dự phòng (FR-29, BR-15: bỏ qua ngoài giờ khi chưa có ca trực). */
     @Query("""
             SELECT r.requestId FROM SupportRequest r
             WHERE r.source = :source AND r.status = :status AND r.deletedAt IS NULL
+              AND (r.isOutOfHours = false OR r.shift IS NOT NULL)
               AND r.backupNotifiedAt IS NULL AND r.isFalseSos = false AND r.createdAt <= :cutoff
             ORDER BY r.createdAt
             """)
@@ -91,10 +92,11 @@ public interface SupportRequestRepository extends JpaRepository<SupportRequest, 
                                                 @Param("status") com.se100.se100backend.enums.RequestStatus status,
                                                 @Param("cutoff") java.time.LocalDateTime cutoff);
 
-    /** SOS đã báo dự phòng mà vẫn chưa ai nhận sau OverdueMinutes: cần leo thang giám sát (FR-29). */
+    /** SOS đã báo dự phòng mà vẫn chưa ai nhận sau OverdueMinutes: cần leo thang giám sát (FR-29, BR-15). */
     @Query("""
             SELECT r.requestId FROM SupportRequest r
             WHERE r.source = :source AND r.status = :status AND r.deletedAt IS NULL
+              AND (r.isOutOfHours = false OR r.shift IS NOT NULL)
               AND r.backupNotifiedAt IS NOT NULL AND r.escalatedToSupervisorAt IS NULL
               AND r.isFalseSos = false AND r.createdAt <= :cutoff
             ORDER BY r.createdAt
@@ -102,6 +104,17 @@ public interface SupportRequestRepository extends JpaRepository<SupportRequest, 
     List<Integer> findIdsDueForOverdueEscalation(@Param("source") RequestSource source,
                                                  @Param("status") com.se100.se100backend.enums.RequestStatus status,
                                                  @Param("cutoff") java.time.LocalDateTime cutoff);
+
+    @Query("""
+            SELECT COUNT(r) FROM SupportRequest r
+            WHERE r.assignedTo.counselorId = :counselorId
+              AND r.source IN :sources
+              AND r.status IN :statuses
+              AND r.deletedAt IS NULL
+            """)
+    long countActiveAssignedBySourcesAndStatuses(@Param("counselorId") Integer counselorId,
+                                                 @Param("sources") Collection<RequestSource> sources,
+                                                 @Param("statuses") Collection<RequestStatus> statuses);
 
     // ---------- Thống kê báo cáo nhu cầu hỗ trợ (SE1-45, FR-47, FR-52) ----------
 
