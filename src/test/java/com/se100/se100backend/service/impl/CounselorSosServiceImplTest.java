@@ -223,4 +223,55 @@ class CounselorSosServiceImplTest {
         assertCode(() -> service.handover(me, 5, new SosHandoverRequest(9, "x")), ErrorCode.HANDOVER_TARGET_INVALID);
         verifyNoInteractions(requestHandoverRepository);
     }
+
+    @Test
+    void needRecontactLifecycle_contactSyncEvents_andBulkTriageMetrics() {
+        var alertRepo = mock(EmergencyAlertRepository.class);
+        var updateRepo = mock(RequestUpdateRepository.class);
+        var publisher = mock(org.springframework.context.ApplicationEventPublisher.class);
+        var cfgRepo = mock(SystemConfigRepository.class);
+        when(cfgRepo.findById(SystemConfigRepository.CONFIG_ID))
+                .thenReturn(Optional.of(SystemConfig.builder().backupEscalationMinutes(3).overdueMinutes(8).build()));
+
+        CounselorSosServiceImpl fullService = new CounselorSosServiceImpl(
+                supportRequestRepository, counselorRepository, requestActionRepository, cfgRepo,
+                systemLogService, callLogRepository, requestHandoverRepository, mock(UserRepository.class),
+                alertRepo, updateRepo, publisher, null);
+
+        // 1. NEED_RECONTACT chưa có assignee vẫn cho phép tiếp nhận và bắn event đồng bộ Contact
+        sos.setStatus(RequestStatus.NEED_RECONTACT);
+        fullService.acknowledge(me, 5);
+        assertThat(sos.getStatus()).isEqualTo(RequestStatus.ACKNOWLEDGED);
+        verify(publisher).publishEvent(argThat((Object e) -> e instanceof com.se100.se100backend.event.SosStatusUpdatedEvent ev
+                && "ACKNOWLEDGED".equals(ev.getUpdateKind())));
+
+        // 2. Gọi SV NO_ANSWER -> NEED_RECONTACT; gọi lại ANSWERED -> IN_PROGRESS
+        fullService.logStudentCall(me, 5, new SosCallRequest(CallResult.NO_ANSWER, "không nghe máy"));
+        assertThat(sos.getStatus()).isEqualTo(RequestStatus.NEED_RECONTACT);
+        fullService.logStudentCall(me, 5, new SosCallRequest(CallResult.ANSWERED, "đã liên lạc lại"));
+        assertThat(sos.getStatus()).isEqualTo(RequestStatus.IN_PROGRESS);
+
+        // 3. Đánh dấu bấm nhầm -> bắn event FALSE_SOS trấn an Contact
+        fullService.markFalseSos(me, 5, new SosFalseRequest("Bấm nhầm"));
+        verify(publisher).publishEvent(argThat((Object e) -> e instanceof com.se100.se100backend.event.SosStatusUpdatedEvent ev
+                && "FALSE_SOS".equals(ev.getUpdateKind())));
+
+        // 4. listQueue tổng hợp bulk alertSummary + hasMisclickNote + myActiveSosCount
+        when(supportRequestRepository.findAllActiveBySourceWithDetails(RequestSource.STUDENT_SOS)).thenReturn(List.of(sos));
+        when(alertRepo.findAlertSummariesByRequestIds(List.of(5))).thenReturn(List.<Object[]>of(
+                new Object[]{5, DeliveryStatus.DELIVERED, LocalDateTime.now(), Boolean.TRUE, Boolean.FALSE},
+                new Object[]{5, DeliveryStatus.FAILED, null, null, Boolean.FALSE}
+        ));
+        when(updateRepo.findRequestIdsWithContentLike(eq(List.of(5)), anyString())).thenReturn(List.of(5));
+
+        List<CounselorSosResponse> queue = fullService.listQueue(me, false);
+        assertThat(queue).singleElement().satisfies(item -> {
+            assertThat(item.isHasMisclickNote()).isTrue();
+            assertThat(item.getMyActiveSosCount()).isEqualTo(1);
+            assertThat(item.getAlertSummary().total()).isEqualTo(2);
+            assertThat(item.getAlertSummary().delivered()).isEqualTo(1);
+            assertThat(item.getAlertSummary().failed()).isEqualTo(1);
+            assertThat(item.getAlertSummary().canHelp()).isEqualTo(1);
+        });
+    }
 }

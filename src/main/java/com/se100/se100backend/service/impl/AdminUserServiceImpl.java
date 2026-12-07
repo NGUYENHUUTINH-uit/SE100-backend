@@ -1,22 +1,33 @@
 package com.se100.se100backend.service.impl;
 
+import com.se100.se100backend.config.TimeConfig;
 import com.se100.se100backend.dto.LinkedStudentResponse;
 import com.se100.se100backend.dto.admin.*;
 import com.se100.se100backend.entity.Counselor;
 import com.se100.se100backend.entity.EmergencyContact;
+import com.se100.se100backend.entity.Notification;
+import com.se100.se100backend.entity.RequestAction;
+import com.se100.se100backend.entity.SupportRequest;
 import com.se100.se100backend.entity.User;
 import com.se100.se100backend.enums.LogResult;
+import com.se100.se100backend.enums.NotificationStatus;
+import com.se100.se100backend.enums.NotificationType;
+import com.se100.se100backend.enums.RequestSource;
+import com.se100.se100backend.enums.RequestStatus;
 import com.se100.se100backend.enums.UserRole;
 import com.se100.se100backend.enums.UserStatus;
+import com.se100.se100backend.event.SosStatusUpdatedEvent;
 import com.se100.se100backend.exception.AppException;
 import com.se100.se100backend.exception.ErrorCode;
 import com.se100.se100backend.repository.*;
 import com.se100.se100backend.repository.specification.UserSpecifications;
 import com.se100.se100backend.service.AdminUserService;
 import com.se100.se100backend.service.RefreshTokenService;
+import com.se100.se100backend.service.StaffPushService;
 import com.se100.se100backend.service.SystemLogService;
 import com.se100.se100backend.util.TemporaryPasswordGenerator;
-import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -27,12 +38,12 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
+import java.time.Clock;
 import java.time.LocalDateTime;
 import java.util.*;
 import java.util.stream.Collectors;
 
 @Service
-@RequiredArgsConstructor
 public class AdminUserServiceImpl implements AdminUserService {
 
     static final String ACTION_VIEW_USER = "ADMIN_VIEW_USER";
@@ -52,6 +63,9 @@ public class AdminUserServiceImpl implements AdminUserService {
             UserStatus.LOCKED, EnumSet.of(UserStatus.ACTIVE, UserStatus.SUSPENDED),
             UserStatus.SUSPENDED, EnumSet.of(UserStatus.ACTIVE, UserStatus.LOCKED));
 
+    private static final List<RequestStatus> ACTIVE_SOS_STATUSES = List.of(
+            RequestStatus.PENDING, RequestStatus.ACKNOWLEDGED, RequestStatus.IN_PROGRESS, RequestStatus.NEED_RECONTACT, RequestStatus.OVERDUE);
+
     private final UserRepository userRepository;
     private final CounselorRepository counselorRepository;
     private final StudentRepository studentRepository;
@@ -60,6 +74,81 @@ public class AdminUserServiceImpl implements AdminUserService {
     private final RefreshTokenService refreshTokenService;
     private final SystemLogService systemLogService;
     private final PasswordEncoder passwordEncoder;
+    private final DutyShiftRepository dutyShiftRepository;
+    private final SupportRequestRepository supportRequestRepository;
+    private final RequestActionRepository requestActionRepository;
+    private final NotificationRepository notificationRepository;
+    private final StaffPushService staffPushService;
+    private final ApplicationEventPublisher eventPublisher;
+    private final Clock clock;
+
+    public AdminUserServiceImpl(
+            UserRepository userRepository,
+            CounselorRepository counselorRepository,
+            StudentRepository studentRepository,
+            EmergencyContactRepository emergencyContactRepository,
+            DeviceTokenRepository deviceTokenRepository,
+            RefreshTokenService refreshTokenService,
+            SystemLogService systemLogService,
+            PasswordEncoder passwordEncoder
+    ) {
+        this(userRepository, counselorRepository, studentRepository, emergencyContactRepository,
+                deviceTokenRepository, refreshTokenService, systemLogService, passwordEncoder,
+                null, null, null, null, null, null, Clock.system(TimeConfig.DEFAULT_ZONE));
+    }
+
+    public AdminUserServiceImpl(
+            UserRepository userRepository,
+            CounselorRepository counselorRepository,
+            StudentRepository studentRepository,
+            EmergencyContactRepository emergencyContactRepository,
+            DeviceTokenRepository deviceTokenRepository,
+            RefreshTokenService refreshTokenService,
+            SystemLogService systemLogService,
+            PasswordEncoder passwordEncoder,
+            DutyShiftRepository dutyShiftRepository,
+            SupportRequestRepository supportRequestRepository,
+            Clock clock
+    ) {
+        this(userRepository, counselorRepository, studentRepository, emergencyContactRepository,
+                deviceTokenRepository, refreshTokenService, systemLogService, passwordEncoder,
+                dutyShiftRepository, supportRequestRepository, null, null, null, null, clock);
+    }
+
+    @Autowired
+    public AdminUserServiceImpl(
+            UserRepository userRepository,
+            CounselorRepository counselorRepository,
+            StudentRepository studentRepository,
+            EmergencyContactRepository emergencyContactRepository,
+            DeviceTokenRepository deviceTokenRepository,
+            RefreshTokenService refreshTokenService,
+            SystemLogService systemLogService,
+            PasswordEncoder passwordEncoder,
+            DutyShiftRepository dutyShiftRepository,
+            SupportRequestRepository supportRequestRepository,
+            RequestActionRepository requestActionRepository,
+            NotificationRepository notificationRepository,
+            StaffPushService staffPushService,
+            ApplicationEventPublisher eventPublisher,
+            Clock clock
+    ) {
+        this.userRepository = userRepository;
+        this.counselorRepository = counselorRepository;
+        this.studentRepository = studentRepository;
+        this.emergencyContactRepository = emergencyContactRepository;
+        this.deviceTokenRepository = deviceTokenRepository;
+        this.refreshTokenService = refreshTokenService;
+        this.systemLogService = systemLogService;
+        this.passwordEncoder = passwordEncoder;
+        this.dutyShiftRepository = dutyShiftRepository;
+        this.supportRequestRepository = supportRequestRepository;
+        this.requestActionRepository = requestActionRepository;
+        this.notificationRepository = notificationRepository;
+        this.staffPushService = staffPushService;
+        this.eventPublisher = eventPublisher;
+        this.clock = clock != null ? clock : Clock.system(TimeConfig.DEFAULT_ZONE);
+    }
 
     // ------------------------------------------------------------------ Truy vấn
 
@@ -190,8 +279,12 @@ public class AdminUserServiceImpl implements AdminUserService {
         }
 
         user.setStatus(to);
+        int releasedSos = to != UserStatus.ACTIVE
+                ? releaseOrphanedActiveSos(admin, user, "khóa tài khoản (" + from + " -> " + to + ")")
+                : 0;
+        String warning = to != UserStatus.ACTIVE ? counselorCommitmentWarning(user, releasedSos) : "";
         systemLogService.log(admin, ACTION_CHANGE_STATUS, TARGET_USERS, userId, LogResult.SUCCESS,
-                from + " -> " + to + ". Lý do: " + request.getReason().trim());
+                from + " -> " + to + ". Lý do: " + request.getReason().trim() + warning);
         return toDetail(user);
     }
 
@@ -227,8 +320,86 @@ public class AdminUserServiceImpl implements AdminUserService {
         // Tài khoản đã xóa không được nhận thông báo SOS / cảnh báo nữa
         deviceTokenRepository.deleteAllByUserId(userId);
 
+        int releasedSos = releaseOrphanedActiveSos(admin, user, "xóa tài khoản");
+        String warning = counselorCommitmentWarning(user, releasedSos);
         systemLogService.log(admin, ACTION_DELETE_USER, TARGET_USERS, userId, LogResult.SUCCESS,
-                "Lý do: " + request.getReason().trim());
+                "Lý do: " + request.getReason().trim() + warning);
+    }
+
+    private int releaseOrphanedActiveSos(User admin, User targetUser, String actionReason) {
+        if (targetUser.getRole() != UserRole.COUNSELOR || supportRequestRepository == null) {
+            return 0;
+        }
+        List<SupportRequest> activeRequests = supportRequestRepository.findActiveAssignedForUpdate(
+                targetUser.getUserId(),
+                List.of(RequestSource.STUDENT_SOS, RequestSource.COUNSELOR_INITIATED),
+                ACTIVE_SOS_STATUSES);
+        if (activeRequests == null || activeRequests.isEmpty()) {
+            return 0;
+        }
+        LocalDateTime now = LocalDateTime.now(clock != null ? clock : Clock.system(TimeConfig.DEFAULT_ZONE));
+        List<User> otherActiveCounselors = userRepository.findActiveByRoleAndStatus(UserRole.COUNSELOR, UserStatus.ACTIVE)
+                .stream()
+                .filter(u -> !Objects.equals(u.getUserId(), targetUser.getUserId()))
+                .toList();
+        List<Integer> recipientIds = otherActiveCounselors.stream().map(User::getUserId).toList();
+
+        for (SupportRequest req : activeRequests) {
+            Counselor previousCounselor = req.getAssignedTo();
+            req.setAssignedTo(null);
+            req.setAcknowledgedAt(null);
+            req.setStatus(RequestStatus.NEED_RECONTACT);
+            supportRequestRepository.save(req);
+
+            if (requestActionRepository != null && previousCounselor != null) {
+                requestActionRepository.save(RequestAction.builder()
+                        .request(req)
+                        .actionType("AUTO_RELEASED")
+                        .note("Tự động trả về hàng đợi do " + actionReason)
+                        .performedBy(previousCounselor)
+                        .build());
+            }
+
+            if (notificationRepository != null && !otherActiveCounselors.isEmpty()) {
+                notificationRepository.saveAll(otherActiveCounselors.stream().map(recipient -> Notification.builder()
+                        .recipientUser(recipient)
+                        .request(req)
+                        .type(NotificationType.BACKUP_ESCALATION)
+                        .title("SOS cần tiếp nhận lại")
+                        .body("Sự kiện SOS " + req.getRequestCode() + " vừa được trả về hàng đợi do chuyên viên ngừng hoạt động.")
+                        .status(NotificationStatus.SENT)
+                        .sentAt(now)
+                        .build()).toList());
+            }
+
+            if (staffPushService != null && !recipientIds.isEmpty()) {
+                staffPushService.pushSosEscalation(recipientIds, StaffPushService.Kind.SOS_BACKUP_ESCALATION, req.getRequestId());
+            }
+
+            if (eventPublisher != null) {
+                eventPublisher.publishEvent(new SosStatusUpdatedEvent(
+                        req.getRequestId(),
+                        "REOPENED_FOR_HANDOVER",
+                        "Chuyên viên phụ trách đang được điều phối lại",
+                        "Sự kiện SOS của sinh viên đang được chuyển sang chuyên viên trực khác tiếp nhận."));
+            }
+
+            systemLogService.log(admin, "ADMIN_AUTO_RELEASE_SOS", "SupportRequest", req.getRequestId(),
+                    LogResult.SUCCESS, "Tự động trả SOS " + req.getRequestCode() + " về hàng đợi (" + actionReason + ")");
+        }
+        return activeRequests.size();
+    }
+
+    private String counselorCommitmentWarning(User user, int releasedSosCount) {
+        if (user.getRole() != UserRole.COUNSELOR) {
+            return "";
+        }
+        LocalDateTime now = LocalDateTime.now(clock != null ? clock : Clock.system(TimeConfig.DEFAULT_ZONE));
+        long shifts = dutyShiftRepository != null ? dutyShiftRepository.countUpcomingByCounselor(user.getUserId(), now) : 0;
+        if (shifts == 0 && releasedSosCount == 0) {
+            return "";
+        }
+        return " [Đã tự động trả " + releasedSosCount + " sự kiện SOS về hàng đợi; còn " + shifts + " ca trực sắp tới cần đổi người]";
     }
 
     // ------------------------------------------------------------------ Hỗ trợ

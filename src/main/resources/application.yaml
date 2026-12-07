@@ -46,6 +46,7 @@ server:
   port: ${PORT:8080}
 
 app:
+  time-zone: ${APP_TIME_ZONE:Asia/Ho_Chi_Minh}
   admin:
     # Mật khẩu chỉ dùng khi tạo admin lần đầu (DB chưa có tài khoản admin); đổi ngay sau khi đăng nhập
     initial-password: ${ADMIN_INITIAL_PASSWORD:Admin@2026}

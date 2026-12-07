@@ -42,6 +42,10 @@ class ContactAlertServiceImplTest {
     private SystemLogService systemLogService;
     @Mock
     private ApplicationEventPublisher eventPublisher;
+    @Mock
+    private com.se100.se100backend.repository.DutyShiftRepository dutyShiftRepository;
+    @Mock
+    private com.se100.se100backend.repository.SystemConfigRepository systemConfigRepository;
 
     @InjectMocks
     private ContactAlertServiceImpl service;
@@ -176,5 +180,100 @@ class ContactAlertServiceImplTest {
         AppException ex = assertThrows(AppException.class,
                 () -> service.respond(contactUser, 501, ContactAlertResponseAction.CAN_HELP));
         assertEquals(ErrorCode.EVENT_ALREADY_CLOSED, ex.getErrorCode());
+    }
+
+    @Test
+    void getAlertDetail_fourTierPhoneRouting_andFalseSosStatusText() {
+        when(emergencyAlertRepository.findByIdWithDetails(501)).thenReturn(Optional.of(alert));
+        when(sharingPermissionService.canReceiveAlerts(contact)).thenReturn(true);
+
+        // Tier 1: Đã có chuyên viên tiếp nhận + có số nội bộ
+        Counselor assigned = Counselor.builder().counselorId(7).fullName("ThS. Nguyễn Thị Tâm")
+                .internalPhone("0281111111").build();
+        openSosRequest.setAssignedTo(assigned);
+        ContactAlertDetailResponse t1 = service.getAlertDetail(contactUser, 501);
+        assertEquals("0281111111", t1.getCounselorPhone());
+        assertEquals("ASSIGNED_COUNSELOR", t1.getPhoneSource());
+        assertTrue(t1.isCounselorAssigned());
+        assertEquals("ThS. Nguyễn Thị Tâm", t1.getCounselorInCharge());
+
+        // Tier 2 (T1 < T2): Chưa có ai tiếp nhận -> dùng số người trực chính của ca trực hiện hành
+        openSosRequest.setAssignedTo(null);
+        Counselor onDutyPrimary = Counselor.builder().counselorId(8).fullName("ThS. Trần Trực")
+                .internalPhone("0282222222").build();
+        DutyShift shift = DutyShift.builder().shiftId(1).primaryCounselor(onDutyPrimary)
+                .startTime(LocalDateTime.now().minusHours(1)).endTime(LocalDateTime.now().plusHours(2)).build();
+        when(dutyShiftRepository.findCovering(any())).thenReturn(List.of(shift));
+        ContactAlertDetailResponse t2 = service.getAlertDetail(contactUser, 501);
+        assertEquals("0282222222", t2.getCounselorPhone());
+        assertEquals("ON_DUTY_PRIMARY", t2.getPhoneSource());
+        assertFalse(t2.isCounselorAssigned());
+        assertTrue(t2.getCounselorInCharge().contains("trực ca"));
+
+        // Tier 3: Không có ca trực -> dùng đường dây nóng trường trong System_Config
+        when(dutyShiftRepository.findCovering(any())).thenReturn(List.of());
+        when(systemConfigRepository.findById(com.se100.se100backend.repository.SystemConfigRepository.CONFIG_ID))
+                .thenReturn(Optional.of(SystemConfig.builder().emergencyPhone("0283725200").build()));
+        ContactAlertDetailResponse t3 = service.getAlertDetail(contactUser, 501);
+        assertEquals("0283725200", t3.getCounselorPhone());
+        assertEquals("SCHOOL_HOTLINE", t3.getPhoneSource());
+
+        // Tier 4 & False SOS: không có số trường -> fallback 115, cờ falseSos hiển thị đính chính
+        when(systemConfigRepository.findById(com.se100.se100backend.repository.SystemConfigRepository.CONFIG_ID))
+                .thenReturn(Optional.empty());
+        openSosRequest.setIsFalseSos(true);
+        openSosRequest.setStatus(RequestStatus.CLOSED);
+        ContactAlertDetailResponse t4 = service.getAlertDetail(contactUser, 501);
+        assertNull(t4.getCounselorPhone());
+        assertEquals("EMERGENCY_FALLBACK", t4.getPhoneSource());
+        assertTrue(t4.isFalseSos());
+        assertEquals("Đính chính: bấm nhầm (đã an toàn)", t4.getStatusText());
+    }
+
+    @Test
+    void getAlertDetail_whenDeliveryStatusFailedAndPermitted_promotesDeliveredAndSetsAck() {
+        alert.setDeliveryStatus(DeliveryStatus.FAILED);
+        alert.setExpiresAt(alert.getSentAt().plusMinutes(15));
+        openSosRequest.setAssignedTo(Counselor.builder().counselorId(3).fullName("Phạm Quang Thịnh")
+                .internalPhone("123").build());
+        when(emergencyAlertRepository.findByIdWithDetails(501)).thenReturn(Optional.of(alert));
+        when(sharingPermissionService.canReceiveAlerts(contact)).thenReturn(true);
+
+        ContactAlertDetailResponse detail = service.getAlertDetail(contactUser, 501);
+
+        assertEquals(DeliveryStatus.DELIVERED, alert.getDeliveryStatus());
+        assertNotNull(alert.getRecipientAck());
+        assertTrue(alert.getExpiresAt().isAfter(alert.getSentAt()));
+        assertEquals("123", detail.getCounselorPhone());
+        assertEquals("ASSIGNED_COUNSELOR", detail.getPhoneSource());
+        verify(emergencyAlertRepository).save(alert);
+    }
+
+    @Test
+    void getAlertDetail_whenDeliveryStatusFailedAndRevoked_returnsReadOnlyWithoutMutation() {
+        alert.setDeliveryStatus(DeliveryStatus.FAILED);
+        when(emergencyAlertRepository.findByIdWithDetails(501)).thenReturn(Optional.of(alert));
+        when(sharingPermissionService.canReceiveAlerts(contact)).thenReturn(false);
+
+        ContactAlertDetailResponse detail = service.getAlertDetail(contactUser, 501);
+
+        assertEquals(DeliveryStatus.FAILED, alert.getDeliveryStatus());
+        assertNull(alert.getRecipientAck());
+        verify(emergencyAlertRepository, never()).save(any());
+    }
+
+    @Test
+    void respond_whenDeliveryStatusFailedAndPermitted_promotesDeliveredAndSaves() {
+        alert.setDeliveryStatus(DeliveryStatus.FAILED);
+        when(emergencyAlertRepository.findByIdWithDetails(501)).thenReturn(Optional.of(alert));
+        when(emergencyAlertRepository.saveAndFlush(any())).thenReturn(alert);
+        when(sharingPermissionService.canReceiveAlerts(contact)).thenReturn(true);
+
+        ContactAlertDetailResponse detail = service.respond(contactUser, 501, ContactAlertResponseAction.CAN_HELP);
+
+        assertEquals(DeliveryStatus.DELIVERED, alert.getDeliveryStatus());
+        assertNotNull(alert.getRecipientAck());
+        assertTrue(detail.getCanHelp());
+        verify(emergencyAlertRepository).saveAndFlush(alert);
     }
 }

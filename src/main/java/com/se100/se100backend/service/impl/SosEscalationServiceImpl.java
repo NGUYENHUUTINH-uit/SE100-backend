@@ -1,32 +1,36 @@
 package com.se100.se100backend.service.impl;
 
+import com.se100.se100backend.config.TimeConfig;
 import com.se100.se100backend.entity.DutyShift;
 import com.se100.se100backend.entity.Notification;
 import com.se100.se100backend.entity.SupportRequest;
 import com.se100.se100backend.entity.User;
 import com.se100.se100backend.enums.*;
 import com.se100.se100backend.repository.*;
+import com.se100.se100backend.service.SchedulerLockService;
 import com.se100.se100backend.service.SosEscalationService;
 import com.se100.se100backend.service.StaffPushService;
 import com.se100.se100backend.service.SystemLogService;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Clock;
 import java.time.LocalDateTime;
 import java.util.List;
 
 @Slf4j
 @Service
 @ConditionalOnProperty(name = "app.sos.escalation.enabled", havingValue = "true", matchIfMissing = true)
-@RequiredArgsConstructor
 public class SosEscalationServiceImpl implements SosEscalationService {
 
     static final String ACTION_BACKUP_NOTIFIED = "SYSTEM_SOS_BACKUP_NOTIFIED";
     static final String ACTION_OVERDUE_ESCALATED = "SYSTEM_SOS_OVERDUE_ESCALATED";
+    static final long LOCK_KEY_BACKUP_ESCALATION = 100_001L;
+    static final long LOCK_KEY_OVERDUE_ESCALATION = 100_002L;
 
     private final SupportRequestRepository supportRequestRepository;
     private final DutyShiftRepository dutyShiftRepository;
@@ -35,12 +39,68 @@ public class SosEscalationServiceImpl implements SosEscalationService {
     private final SystemConfigRepository systemConfigRepository;
     private final SystemLogService systemLogService;
     private final StaffPushService staffPushService;
+    private final SchedulerLockService schedulerLockService;
+    private final Clock clock;
+
+    public SosEscalationServiceImpl(
+            SupportRequestRepository supportRequestRepository,
+            DutyShiftRepository dutyShiftRepository,
+            UserRepository userRepository,
+            NotificationRepository notificationRepository,
+            SystemConfigRepository systemConfigRepository,
+            SystemLogService systemLogService,
+            StaffPushService staffPushService
+    ) {
+        this(supportRequestRepository, dutyShiftRepository, userRepository, notificationRepository,
+                systemConfigRepository, systemLogService, staffPushService, Clock.system(TimeConfig.DEFAULT_ZONE), null);
+    }
+
+    public SosEscalationServiceImpl(
+            SupportRequestRepository supportRequestRepository,
+            DutyShiftRepository dutyShiftRepository,
+            UserRepository userRepository,
+            NotificationRepository notificationRepository,
+            SystemConfigRepository systemConfigRepository,
+            SystemLogService systemLogService,
+            StaffPushService staffPushService,
+            Clock clock
+    ) {
+        this(supportRequestRepository, dutyShiftRepository, userRepository, notificationRepository,
+                systemConfigRepository, systemLogService, staffPushService, clock, null);
+    }
+
+    @Autowired
+    public SosEscalationServiceImpl(
+            SupportRequestRepository supportRequestRepository,
+            DutyShiftRepository dutyShiftRepository,
+            UserRepository userRepository,
+            NotificationRepository notificationRepository,
+            SystemConfigRepository systemConfigRepository,
+            SystemLogService systemLogService,
+            StaffPushService staffPushService,
+            Clock clock,
+            SchedulerLockService schedulerLockService
+    ) {
+        this.supportRequestRepository = supportRequestRepository;
+        this.dutyShiftRepository = dutyShiftRepository;
+        this.userRepository = userRepository;
+        this.notificationRepository = notificationRepository;
+        this.systemConfigRepository = systemConfigRepository;
+        this.systemLogService = systemLogService;
+        this.staffPushService = staffPushService;
+        this.clock = clock != null ? clock : Clock.system(TimeConfig.DEFAULT_ZONE);
+        this.schedulerLockService = schedulerLockService;
+    }
 
     @Override
     @Scheduled(fixedDelayString = "${app.sos.escalation-check-interval-ms:20000}")
     @Transactional
     public int notifyBackupForUnacknowledged() {
-        LocalDateTime now = LocalDateTime.now();
+        if (schedulerLockService != null && !schedulerLockService.tryAcquireTransactionLock(LOCK_KEY_BACKUP_ESCALATION)) {
+            log.debug("Bỏ qua quét backup escalation vì node khác đang giữ khóa");
+            return 0;
+        }
+        LocalDateTime now = LocalDateTime.now(clock);
         int minutes = systemConfigRepository.findById(SystemConfigRepository.CONFIG_ID)
                 .map(c -> CounselorSosServiceImpl.positiveOr(c.getBackupEscalationMinutes(), CounselorSosServiceImpl.DEFAULT_BACKUP_MINUTES))
                 .orElse(CounselorSosServiceImpl.DEFAULT_BACKUP_MINUTES);
@@ -53,22 +113,30 @@ public class SosEscalationServiceImpl implements SosEscalationService {
             if (request == null || request.getStatus() != RequestStatus.PENDING || request.getBackupNotifiedAt() != null) {
                 continue;
             }
-            List<User> recipients = backupRecipients(now);
-            request.setBackupNotifiedAt(now);
-            if (request.getShift() == null) {
-                dutyShiftRepository.findCovering(now).stream().findFirst().ifPresent(request::setShift);
+            List<DutyShift> coveringShifts = dutyShiftRepository.findCovering(now);
+            if (Boolean.TRUE.equals(request.getIsOutOfHours()) && request.getShift() == null && coveringShifts.isEmpty()) {
+                continue;
             }
+            if (request.getShift() == null && !coveringShifts.isEmpty()) {
+                request.setShift(coveringShifts.getFirst());
+            }
+            List<User> recipients = backupRecipients(request, coveringShifts);
+            request.setBackupNotifiedAt(now);
             supportRequestRepository.save(request);
-            notificationRepository.saveAll(recipients.stream().map(u -> Notification.builder()
-                    .recipientUser(u)
-                    .request(request)
-                    .type(NotificationType.BACKUP_ESCALATION)
-                    .build()).toList());
+            if (!recipients.isEmpty()) {
+                notificationRepository.saveAll(recipients.stream().map(u -> Notification.builder()
+                        .recipientUser(u)
+                        .request(request)
+                        .type(NotificationType.BACKUP_ESCALATION)
+                        .title("SOS cần chuyên viên dự phòng")
+                        .body("Có sự kiện SOS chưa được tiếp nhận. Mở trang chuyên viên để xử lý.")
+                        .build()).toList());
+                staffPushService.pushSosEscalation(recipients.stream().map(User::getUserId).toList(),
+                        StaffPushService.Kind.SOS_BACKUP_ESCALATION, id);
+            }
             systemLogService.log(null, ACTION_BACKUP_NOTIFIED, "SupportRequest", id, LogResult.SUCCESS,
                     "SOS " + request.getRequestCode() + " quá " + minutes + " phút chưa tiếp nhận, đã báo "
                     + recipients.size() + " chuyên viên dự phòng");
-            staffPushService.pushSosEscalation(recipients.stream().map(User::getUserId).toList(),
-                    StaffPushService.Kind.SOS_BACKUP_ESCALATION, id);
             notified++;
         }
         if (notified > 0) {
@@ -81,7 +149,11 @@ public class SosEscalationServiceImpl implements SosEscalationService {
     @Scheduled(fixedDelayString = "${app.sos.escalation-check-interval-ms:20000}")
     @Transactional
     public int escalateOverdueToSupervisor() {
-        LocalDateTime now = LocalDateTime.now();
+        if (schedulerLockService != null && !schedulerLockService.tryAcquireTransactionLock(LOCK_KEY_OVERDUE_ESCALATION)) {
+            log.debug("Bỏ qua quét overdue escalation vì node khác đang giữ khóa");
+            return 0;
+        }
+        LocalDateTime now = LocalDateTime.now(clock);
         int minutes = systemConfigRepository.findById(SystemConfigRepository.CONFIG_ID)
                 .map(c -> CounselorSosServiceImpl.positiveOr(c.getOverdueMinutes(), CounselorSosServiceImpl.DEFAULT_OVERDUE_MINUTES))
                 .orElse(CounselorSosServiceImpl.DEFAULT_OVERDUE_MINUTES);
@@ -95,20 +167,28 @@ public class SosEscalationServiceImpl implements SosEscalationService {
                     || request.getBackupNotifiedAt() == null || request.getEscalatedToSupervisorAt() != null) {
                 continue;
             }
-            List<User> recipients = supervisorRecipients(request, now);
+            List<DutyShift> coveringShifts = dutyShiftRepository.findCovering(now);
+            if (Boolean.TRUE.equals(request.getIsOutOfHours()) && request.getShift() == null && coveringShifts.isEmpty()) {
+                continue;
+            }
+            List<User> recipients = supervisorRecipients(request, coveringShifts);
             request.setEscalatedToSupervisorAt(now);
             request.setStatus(RequestStatus.OVERDUE);
             supportRequestRepository.save(request);
-            notificationRepository.saveAll(recipients.stream().map(u -> Notification.builder()
-                    .recipientUser(u)
-                    .request(request)
-                    .type(NotificationType.OVERDUE_ESCALATION)
-                    .build()).toList());
+            if (!recipients.isEmpty()) {
+                notificationRepository.saveAll(recipients.stream().map(u -> Notification.builder()
+                        .recipientUser(u)
+                        .request(request)
+                        .type(NotificationType.OVERDUE_ESCALATION)
+                        .title("SOS quá hạn tiếp nhận")
+                        .body("Có sự kiện SOS chưa được tiếp nhận. Mở trang chuyên viên để xử lý.")
+                        .build()).toList());
+                staffPushService.pushSosEscalation(recipients.stream().map(User::getUserId).toList(),
+                        StaffPushService.Kind.SOS_OVERDUE_ESCALATION, id);
+            }
             systemLogService.log(null, ACTION_OVERDUE_ESCALATED, "SupportRequest", id, LogResult.SUCCESS,
                     "SOS " + request.getRequestCode() + " quá " + minutes + " phút chưa tiếp nhận, đã báo "
                     + recipients.size() + " người giám sát");
-            staffPushService.pushSosEscalation(recipients.stream().map(User::getUserId).toList(),
-                    StaffPushService.Kind.SOS_OVERDUE_ESCALATION, id);
             escalated++;
         }
         if (escalated > 0) {
@@ -117,21 +197,29 @@ public class SosEscalationServiceImpl implements SosEscalationService {
         return escalated;
     }
 
-    /** Đầu mối leo thang của ca; chưa xếp ca hoặc ca chưa có đầu mối thì báo mọi quản trị viên đang hoạt động */
-    private List<User> supervisorRecipients(SupportRequest request, LocalDateTime now) {
-        DutyShift shift = request.getShift() != null ? request.getShift()
-                : dutyShiftRepository.findCovering(now).stream().findFirst().orElse(null);
-        if (shift != null && shift.getEscalationContact() != null) {
+    /** Đầu mối leo thang của ca; chưa xếp ca hoặc người đó bị khóa/ngừng hoạt động thì fallback sang mọi ADMIN đang ACTIVE */
+    private List<User> supervisorRecipients(SupportRequest request, List<DutyShift> coveringShifts) {
+        DutyShift shift = request.getShift() != null
+                ? request.getShift()
+                : (coveringShifts.isEmpty() ? null : coveringShifts.getFirst());
+        if (shift != null && isUserActive(shift.getEscalationContact())) {
             return List.of(shift.getEscalationContact());
         }
         return userRepository.findActiveByRoleAndStatus(UserRole.ADMIN, UserStatus.ACTIVE);
     }
 
-    /** Dự phòng của ca trực hiện tại; chưa xếp ca thì báo mọi chuyên viên đang hoạt động để không lọt SOS */
-    private List<User> backupRecipients(LocalDateTime now) {
-        return dutyShiftRepository.findCovering(now).stream().findFirst()
-                .map(DutyShift::getBackupCounselor)
-                .map(c -> List.of(c.getUser()))
-                .orElseGet(() -> userRepository.findActiveByRoleAndStatus(UserRole.COUNSELOR, UserStatus.ACTIVE));
+    /** Dự phòng của ca trực hiện tại; chưa xếp ca hoặc dự phòng bị khóa thì fallback sang mọi chuyên viên ACTIVE */
+    private List<User> backupRecipients(SupportRequest request, List<DutyShift> coveringShifts) {
+        DutyShift shift = request.getShift() != null
+                ? request.getShift()
+                : (coveringShifts.isEmpty() ? null : coveringShifts.getFirst());
+        if (shift != null && shift.getBackupCounselor() != null && isUserActive(shift.getBackupCounselor().getUser())) {
+            return List.of(shift.getBackupCounselor().getUser());
+        }
+        return userRepository.findActiveByRoleAndStatus(UserRole.COUNSELOR, UserStatus.ACTIVE);
+    }
+
+    private static boolean isUserActive(User user) {
+        return user != null && user.isActive();
     }
 }

@@ -1,28 +1,31 @@
 package com.se100.se100backend.service.impl;
 
+import com.se100.se100backend.config.TimeConfig;
 import com.se100.se100backend.dto.sos.*;
 import com.se100.se100backend.entity.*;
 import com.se100.se100backend.enums.*;
+import com.se100.se100backend.event.SosStatusUpdatedEvent;
 import com.se100.se100backend.exception.AppException;
 import com.se100.se100backend.exception.ErrorCode;
 import com.se100.se100backend.repository.*;
 import com.se100.se100backend.service.CounselorSosService;
 import com.se100.se100backend.service.SystemLogService;
-import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Clock;
 import java.time.LocalDateTime;
-import java.util.Comparator;
-import java.util.List;
+import java.util.*;
 
 @Service
-@RequiredArgsConstructor
 public class CounselorSosServiceImpl implements CounselorSosService {
 
     static final String LOG_ACTION_ACKNOWLEDGE = "ACKNOWLEDGE_SOS";
     static final int DEFAULT_BACKUP_MINUTES = 3;
     static final int DEFAULT_OVERDUE_MINUTES = 8;
+    private static final String MISCLICK_CONTENT_PATTERN = "%BÁO BẤM NHẦM%";
 
     private final SupportRequestRepository supportRequestRepository;
     private final CounselorRepository counselorRepository;
@@ -32,6 +35,58 @@ public class CounselorSosServiceImpl implements CounselorSosService {
     private final CallLogRepository callLogRepository;
     private final RequestHandoverRepository requestHandoverRepository;
     private final UserRepository userRepository;
+    private final EmergencyAlertRepository emergencyAlertRepository;
+    private final RequestUpdateRepository requestUpdateRepository;
+    private final ApplicationEventPublisher eventPublisher;
+    private final Clock clock;
+
+    public CounselorSosServiceImpl(
+            SupportRequestRepository supportRequestRepository,
+            CounselorRepository counselorRepository,
+            RequestActionRepository requestActionRepository,
+            SystemConfigRepository systemConfigRepository,
+            SystemLogService systemLogService,
+            CallLogRepository callLogRepository,
+            RequestHandoverRepository requestHandoverRepository,
+            UserRepository userRepository
+    ) {
+        this(supportRequestRepository, counselorRepository, requestActionRepository, systemConfigRepository,
+                systemLogService, callLogRepository, requestHandoverRepository, userRepository,
+                null, null, null, Clock.system(TimeConfig.DEFAULT_ZONE));
+    }
+
+    @Autowired
+    public CounselorSosServiceImpl(
+            SupportRequestRepository supportRequestRepository,
+            CounselorRepository counselorRepository,
+            RequestActionRepository requestActionRepository,
+            SystemConfigRepository systemConfigRepository,
+            SystemLogService systemLogService,
+            CallLogRepository callLogRepository,
+            RequestHandoverRepository requestHandoverRepository,
+            UserRepository userRepository,
+            EmergencyAlertRepository emergencyAlertRepository,
+            RequestUpdateRepository requestUpdateRepository,
+            ApplicationEventPublisher eventPublisher,
+            Clock clock
+    ) {
+        this.supportRequestRepository = supportRequestRepository;
+        this.counselorRepository = counselorRepository;
+        this.requestActionRepository = requestActionRepository;
+        this.systemConfigRepository = systemConfigRepository;
+        this.systemLogService = systemLogService;
+        this.callLogRepository = callLogRepository;
+        this.requestHandoverRepository = requestHandoverRepository;
+        this.userRepository = userRepository;
+        this.emergencyAlertRepository = emergencyAlertRepository;
+        this.requestUpdateRepository = requestUpdateRepository;
+        this.eventPublisher = eventPublisher;
+        this.clock = clock != null ? clock : Clock.system(TimeConfig.DEFAULT_ZONE);
+    }
+
+    private Clock effectiveClock() {
+        return clock != null ? clock : Clock.system(TimeConfig.DEFAULT_ZONE);
+    }
 
     @Override
     @Transactional(readOnly = true)
@@ -43,13 +98,13 @@ public class CounselorSosServiceImpl implements CounselorSosService {
     @Transactional(readOnly = true)
     public List<CounselorSosResponse> listQueue(User counselor, boolean includeClosed) {
         Minutes minutes = minutes();
-        LocalDateTime closedSince = LocalDateTime.now().minusHours(24);
-        return supportRequestRepository.findAllActiveBySourceWithDetails(RequestSource.STUDENT_SOS).stream()
+        LocalDateTime closedSince = LocalDateTime.now(effectiveClock()).minusHours(24);
+        List<SupportRequest> filtered = supportRequestRepository.findAllActiveBySourceWithDetails(RequestSource.STUDENT_SOS).stream()
                 .filter(r -> r.getStatus() != RequestStatus.CLOSED
-                        || (includeClosed && !Boolean.TRUE.equals(r.getDeletedAt() != null)
+                        || (includeClosed && r.getDeletedAt() == null
                             && (r.getClosedAt() == null || !r.getClosedAt().isBefore(closedSince))))
-                .map(r -> toResponse(r, counselor, minutes, false))
                 .toList();
+        return mapWithTriage(filtered, counselor, minutes, false);
     }
 
     @Override
@@ -61,7 +116,7 @@ public class CounselorSosServiceImpl implements CounselorSosService {
             systemLogService.log(counselor, "VIEW_SOS_DETAIL", "SupportRequest", requestId, LogResult.SUCCESS,
                     "Xem chi tiết sự kiện SOS " + request.getRequestCode());
         }
-        return toResponse(request, counselor, minutes(), true);
+        return mapWithTriage(List.of(request), counselor, minutes(), true).getFirst();
     }
 
     @Override
@@ -87,15 +142,17 @@ public class CounselorSosServiceImpl implements CounselorSosService {
             deny(counselorUser, requestId, message);
             throw new AppException(ErrorCode.REQUEST_ALREADY_ACKNOWLEDGED, message);
         }
-        // OVERDUE: đã leo thang giám sát nhưng vẫn chưa ai nhận, vẫn cho tiếp nhận
-        if (request.getStatus() != RequestStatus.PENDING && request.getStatus() != RequestStatus.OVERDUE) {
+        // OVERDUE hoặc NEED_RECONTACT (do tất cả cảnh báo ban đầu thất bại) vẫn cho tiếp nhận khi chưa có người nhận
+        if (request.getStatus() != RequestStatus.PENDING
+                && request.getStatus() != RequestStatus.OVERDUE
+                && request.getStatus() != RequestStatus.NEED_RECONTACT) {
             deny(counselorUser, requestId, ErrorCode.REQUEST_STATUS_INVALID_FOR_ACKNOWLEDGE.getMessage());
             throw new AppException(ErrorCode.REQUEST_STATUS_INVALID_FOR_ACKNOWLEDGE);
         }
 
         request.setStatus(RequestStatus.ACKNOWLEDGED);
         request.setAssignedTo(counselor);
-        request.setAcknowledgedAt(LocalDateTime.now());
+        request.setAcknowledgedAt(LocalDateTime.now(effectiveClock()));
         SupportRequest saved = supportRequestRepository.saveAndFlush(request);
 
         requestActionRepository.save(RequestAction.builder()
@@ -107,7 +164,11 @@ public class CounselorSosServiceImpl implements CounselorSosService {
         systemLogService.log(counselorUser, LOG_ACTION_ACKNOWLEDGE, "SupportRequest", saved.getRequestId(),
                 LogResult.SUCCESS, "Tiếp nhận SOS " + saved.getRequestCode());
 
-        return toResponse(saved, counselorUser, minutes(), true);
+        publishContactSync(saved.getRequestId(), "ACKNOWLEDGED",
+                "Chuyên viên đã tiếp nhận SOS",
+                "Chuyên viên " + counselor.getFullName() + " đang trực tiếp phụ trách hỗ trợ sinh viên.");
+
+        return mapSingle(saved, counselorUser, minutes(), true);
     }
 
     @Override
@@ -118,11 +179,16 @@ public class CounselorSosServiceImpl implements CounselorSosService {
                 .request(o.request())
                 .targetType(CallTarget.STUDENT)
                 .calledBy(o.counselor())
-                .calledAt(LocalDateTime.now())
+                .calledAt(LocalDateTime.now(effectiveClock()))
                 .result(body.result())
                 .note(trimToNull(body.note()))
                 .build());
-        if (o.request().getStatus() == RequestStatus.ACKNOWLEDGED) {
+        if (body.result() == CallResult.NO_ANSWER || body.result() == CallResult.BUSY || body.result() == CallResult.WRONG_NUMBER) {
+            o.request().setStatus(RequestStatus.NEED_RECONTACT);
+        } else if (o.request().getStatus() == RequestStatus.ACKNOWLEDGED
+                || o.request().getStatus() == RequestStatus.NEED_RECONTACT
+                || o.request().getStatus() == RequestStatus.OVERDUE
+                || o.request().getStatus() == RequestStatus.PENDING) {
             o.request().setStatus(RequestStatus.IN_PROGRESS);
         }
         return respond(counselorUser, saveWithAction(o, counselorUser, "CALL_LOGGED", "LOG_SOS_CALL", "Kết quả: " + body.result(), body.note()));
@@ -144,8 +210,14 @@ public class CounselorSosServiceImpl implements CounselorSosService {
                 .note(body.note().trim())
                 .build());
         o.request().setAssignedTo(target);
-        return respond(counselorUser, saveWithAction(o, counselorUser, "HANDOVER", "HANDOVER_SOS", "Bàn giao cho " + target.getFullName(),
-                "Cho " + target.getFullName() + " — " + body.note().trim()));
+        SupportRequest saved = saveWithAction(o, counselorUser, "HANDOVER", "HANDOVER_SOS", "Bàn giao cho " + target.getFullName(),
+                "Cho " + target.getFullName() + " — " + body.note().trim());
+
+        publishContactSync(saved.getRequestId(), "HANDOVER",
+                "Cập nhật chuyên viên phụ trách",
+                "Sự kiện SOS đã được bàn giao sang chuyên viên " + target.getFullName() + ".");
+
+        return respond(counselorUser, saved);
     }
 
     @Override
@@ -159,8 +231,14 @@ public class CounselorSosServiceImpl implements CounselorSosService {
         r.setIsFalseSos(true);
         r.setFalseSosReason(body.reason().trim());
         r.setFalseSosMarkedBy(o.counselor());
-        r.setFalseSosMarkedAt(LocalDateTime.now());
-        return respond(counselorUser, saveWithAction(o, counselorUser, "FALSE_SOS_MARKED", "MARK_FALSE_SOS", "Đánh dấu bấm nhầm", body.reason()));
+        r.setFalseSosMarkedAt(LocalDateTime.now(effectiveClock()));
+        SupportRequest saved = saveWithAction(o, counselorUser, "FALSE_SOS_MARKED", "MARK_FALSE_SOS", "Đánh dấu bấm nhầm", body.reason());
+
+        publishContactSync(saved.getRequestId(), "FALSE_SOS",
+                "Đính chính tín hiệu SOS",
+                "Chuyên viên xác nhận tín hiệu SOS là do bấm nhầm, sinh viên hiện an toàn.");
+
+        return respond(counselorUser, saved);
     }
 
     @Override
@@ -177,8 +255,16 @@ public class CounselorSosServiceImpl implements CounselorSosService {
         r.setResolutionNote(body.resolutionNote().trim());
         r.setStatus(RequestStatus.CLOSED);
         r.setClosedBy(o.counselor());
-        r.setClosedAt(LocalDateTime.now());
-        return toResponse(supportRequestRepository.saveAndFlush(r), counselorUser, minutes(), false);
+        r.setClosedAt(LocalDateTime.now(effectiveClock()));
+        SupportRequest closed = supportRequestRepository.saveAndFlush(r);
+
+        publishContactSync(closed.getRequestId(), "CLOSED",
+                "Sự kiện SOS đã kết thúc",
+                Boolean.TRUE.equals(closed.getIsFalseSos())
+                        ? "Sự kiện SOS bấm nhầm đã được đóng, sinh viên an toàn."
+                        : "Sự kiện khẩn cấp đã được chuyên viên xử lý và kết thúc.");
+
+        return mapSingle(closed, counselorUser, minutes(), false);
     }
 
     @Override
@@ -192,6 +278,84 @@ public class CounselorSosServiceImpl implements CounselorSosService {
                 .map(c -> new SosCounselorOption(c.getCounselorId(), c.getFullName()))
                 .sorted(Comparator.comparing(SosCounselorOption::fullName))
                 .toList();
+    }
+
+    private void publishContactSync(Integer requestId, String updateKind, String title, String body) {
+        if (eventPublisher != null && requestId != null) {
+            eventPublisher.publishEvent(new SosStatusUpdatedEvent(requestId, updateKind, title, body));
+        }
+    }
+
+    private CounselorSosResponse mapSingle(SupportRequest request, User viewer, Minutes minutes, boolean withHistory) {
+        return mapWithTriage(List.of(request), viewer, minutes, withHistory).getFirst();
+    }
+
+    private List<CounselorSosResponse> mapWithTriage(List<SupportRequest> requests, User viewer, Minutes minutes, boolean withHistory) {
+        if (requests.isEmpty()) {
+            return List.of();
+        }
+        List<Integer> ids = requests.stream().map(SupportRequest::getRequestId).filter(Objects::nonNull).toList();
+        Map<Integer, CounselorSosResponse.AlertSummaryItem> summaries = loadAlertSummaries(ids);
+        Set<Integer> misclickUpdateIds = loadMisclickRequestIds(ids);
+
+        int myActiveCount = 0;
+        if (viewer != null) {
+            myActiveCount = (int) requests.stream()
+                    .filter(r -> r.getStatus() != RequestStatus.CLOSED
+                            && r.getAssignedTo() != null
+                            && Objects.equals(r.getAssignedTo().getCounselorId(), viewer.getUserId()))
+                    .count();
+        }
+        final int viewerActive = myActiveCount;
+        return requests.stream()
+                .map(r -> {
+                    boolean misclickNote = Boolean.TRUE.equals(r.getIsFalseSos()) || misclickUpdateIds.contains(r.getRequestId());
+                    CounselorSosResponse.AlertSummaryItem summary = summaries.getOrDefault(
+                            r.getRequestId(), CounselorSosResponse.AlertSummaryItem.empty());
+                    return toResponse(r, viewer, minutes, withHistory, summary, misclickNote, viewerActive);
+                })
+                .toList();
+    }
+
+    private Map<Integer, CounselorSosResponse.AlertSummaryItem> loadAlertSummaries(List<Integer> requestIds) {
+        if (emergencyAlertRepository == null || requestIds.isEmpty()) {
+            return Map.of();
+        }
+        List<Object[]> rows = emergencyAlertRepository.findAlertSummariesByRequestIds(requestIds);
+        if (rows == null || rows.isEmpty()) {
+            return Map.of();
+        }
+        Map<Integer, int[]> counts = new HashMap<>();
+        Map<Integer, Boolean> fallbackFlags = new HashMap<>();
+        for (Object[] row : rows) {
+            Integer reqId = (Integer) row[0];
+            DeliveryStatus status = (DeliveryStatus) row[1];
+            Object ack = row[2];
+            Boolean canHelp = (Boolean) row[3];
+            Boolean fallback = (Boolean) row[4];
+
+            int[] c = counts.computeIfAbsent(reqId, ignored -> new int[7]);
+            c[0]++; // total
+            if (status == DeliveryStatus.DELIVERED) c[1]++;
+            if (status == DeliveryStatus.FAILED) c[2]++;
+            if (status == DeliveryStatus.BLOCKED || status == DeliveryStatus.CANCELLED) c[3]++;
+            if (ack != null) c[4]++;
+            if (Boolean.TRUE.equals(canHelp)) c[5]++;
+            if (Boolean.FALSE.equals(canHelp)) c[6]++;
+            if (Boolean.TRUE.equals(fallback)) fallbackFlags.put(reqId, true);
+        }
+        Map<Integer, CounselorSosResponse.AlertSummaryItem> result = new HashMap<>();
+        counts.forEach((id, c) -> result.put(id, new CounselorSosResponse.AlertSummaryItem(
+                c[0], c[1], c[2], c[3], c[4], c[5], c[6], fallbackFlags.getOrDefault(id, false))));
+        return result;
+    }
+
+    private Set<Integer> loadMisclickRequestIds(List<Integer> requestIds) {
+        if (requestUpdateRepository == null || requestIds.isEmpty()) {
+            return Set.of();
+        }
+        List<Integer> found = requestUpdateRepository.findRequestIdsWithContentLike(requestIds, MISCLICK_CONTENT_PATTERN);
+        return (found == null || found.isEmpty()) ? Set.of() : new HashSet<>(found);
     }
 
     private record Owned(Counselor counselor, SupportRequest request) {}
@@ -230,7 +394,7 @@ public class CounselorSosServiceImpl implements CounselorSosService {
     }
 
     private CounselorSosResponse respond(User viewer, SupportRequest saved) {
-        return toResponse(saved, viewer, minutes(), false);
+        return mapSingle(saved, viewer, minutes(), false);
     }
 
     private static String trimToNull(String s) {
@@ -258,7 +422,13 @@ public class CounselorSosServiceImpl implements CounselorSosService {
         return value != null && value > 0 ? value : fallback;
     }
 
-    private static CounselorSosResponse toResponse(SupportRequest r, User viewer, Minutes minutes, boolean withHistory) {
+    private static CounselorSosResponse toResponse(SupportRequest r,
+                                                   User viewer,
+                                                   Minutes minutes,
+                                                   boolean withHistory,
+                                                   CounselorSosResponse.AlertSummaryItem alertSummary,
+                                                   boolean hasMisclickNote,
+                                                   int myActiveSosCount) {
         Counselor assigned = r.getAssignedTo();
         List<CallLog> calls = r.getCallLogs() == null ? List.of() : r.getCallLogs();
         return CounselorSosResponse.builder()
@@ -285,7 +455,11 @@ public class CounselorSosServiceImpl implements CounselorSosService {
                 .acknowledgedAt(r.getAcknowledgedAt())
                 .assignedToId(assigned == null ? null : assigned.getCounselorId())
                 .assignedToName(assigned == null ? null : assigned.getFullName())
-                .assignedToMe(assigned != null && assigned.getCounselorId().equals(viewer.getUserId()))
+                .assignedToMe(assigned != null && viewer != null && assigned.getCounselorId().equals(viewer.getUserId()))
+                .shiftId(r.getShift() != null ? r.getShift().getShiftId() : null)
+                .hasMisclickNote(hasMisclickNote)
+                .myActiveSosCount(myActiveSosCount)
+                .alertSummary(alertSummary != null ? alertSummary : CounselorSosResponse.AlertSummaryItem.empty())
                 .hasStudentCallLog(withHistory && calls.stream().anyMatch(c -> c.getTargetType() == CallTarget.STUDENT))
                 .callLogs(!withHistory ? null : calls.stream()
                         .map(c -> new CounselorSosResponse.CallLogItem(c.getCallId(), c.getTargetType(), c.getResult(),
