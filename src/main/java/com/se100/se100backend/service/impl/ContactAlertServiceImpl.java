@@ -145,16 +145,8 @@ public class ContactAlertServiceImpl implements ContactAlertService {
         EmergencyAlert alert = findOwnedAlert(contactUser, alertId, "VIEW_CONTACT_ALERT");
 
         LocalDateTime now = LocalDateTime.now(effectiveClock());
-        if (alert.getRecipientAck() == null && !isAlertTerminal(alert)) {
-            if (alert.getSentAt() == null) {
-                alert.setSentAt(now);
-                if (alert.getExpiresAt() != null && !alert.getExpiresAt().isAfter(now)) {
-                    alert.setExpiresAt(now.plusMinutes(15));
-                }
-                if (alert.getDeliveryStatus() == DeliveryStatus.PENDING) {
-                    alert.setDeliveryStatus(DeliveryStatus.DELIVERED);
-                }
-            }
+        if (alert.getRecipientAck() == null && !isAlertTerminal(alert) && canPromoteToDelivered(alert)) {
+            promoteDeliveredIfNeeded(alert, now);
             LocalDateTime ackTime = now.isBefore(alert.getSentAt()) ? alert.getSentAt() : now;
             alert.setRecipientAck(ackTime);
             emergencyAlertRepository.save(alert);
@@ -171,17 +163,12 @@ public class ContactAlertServiceImpl implements ContactAlertService {
         if (isAlertTerminal(alert)) {
             throw new AppException(ErrorCode.EVENT_ALREADY_CLOSED);
         }
+        if (!canPromoteToDelivered(alert)) {
+            throw new AppException(ErrorCode.UNAUTHORIZED, "Quyền nhận cảnh báo đã bị thu hồi hoặc chưa xác minh");
+        }
 
         LocalDateTime now = LocalDateTime.now(effectiveClock());
-        if (alert.getSentAt() == null) {
-            alert.setSentAt(now);
-            if (alert.getExpiresAt() != null && !alert.getExpiresAt().isAfter(now)) {
-                alert.setExpiresAt(now.plusMinutes(15));
-            }
-            if (alert.getDeliveryStatus() == DeliveryStatus.PENDING) {
-                alert.setDeliveryStatus(DeliveryStatus.DELIVERED);
-            }
-        }
+        promoteDeliveredIfNeeded(alert, now);
         if (alert.getRecipientAck() == null) {
             LocalDateTime ackTime = now.isBefore(alert.getSentAt()) ? alert.getSentAt() : now;
             alert.setRecipientAck(ackTime);
@@ -243,6 +230,29 @@ public class ContactAlertServiceImpl implements ContactAlertService {
         return reqStatus == RequestStatus.CLOSED
                 || delStatus == DeliveryStatus.CANCELLED
                 || delStatus == DeliveryStatus.BLOCKED;
+    }
+
+    private boolean canPromoteToDelivered(EmergencyAlert alert) {
+        DeliveryStatus status = alert.getDeliveryStatus();
+        if (status == DeliveryStatus.DELIVERED) {
+            return true;
+        }
+        if (status != DeliveryStatus.PENDING && status != DeliveryStatus.FAILED) {
+            return false;
+        }
+        return alert.getContact() == null || sharingPermissionService.canReceiveAlerts(alert.getContact());
+    }
+
+    private static void promoteDeliveredIfNeeded(EmergencyAlert alert, LocalDateTime now) {
+        if (alert.getSentAt() == null) {
+            alert.setSentAt(now);
+        }
+        if (alert.getExpiresAt() != null && !alert.getExpiresAt().isAfter(alert.getSentAt())) {
+            alert.setExpiresAt(alert.getSentAt().plusMinutes(15));
+        }
+        if (alert.getDeliveryStatus() == DeliveryStatus.PENDING || alert.getDeliveryStatus() == DeliveryStatus.FAILED) {
+            alert.setDeliveryStatus(DeliveryStatus.DELIVERED);
+        }
     }
 
     private boolean computeNoResponse(EmergencyAlert alert, LocalDateTime now) {

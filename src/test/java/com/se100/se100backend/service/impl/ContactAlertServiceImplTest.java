@@ -229,4 +229,51 @@ class ContactAlertServiceImplTest {
         assertTrue(t4.isFalseSos());
         assertEquals("Đính chính: bấm nhầm (đã an toàn)", t4.getStatusText());
     }
+
+    @Test
+    void getAlertDetail_whenDeliveryStatusFailedAndPermitted_promotesDeliveredAndSetsAck() {
+        alert.setDeliveryStatus(DeliveryStatus.FAILED);
+        alert.setExpiresAt(alert.getSentAt().plusMinutes(15));
+        openSosRequest.setAssignedTo(Counselor.builder().counselorId(3).fullName("Phạm Quang Thịnh")
+                .internalPhone("123").build());
+        when(emergencyAlertRepository.findByIdWithDetails(501)).thenReturn(Optional.of(alert));
+        when(sharingPermissionService.canReceiveAlerts(contact)).thenReturn(true);
+
+        ContactAlertDetailResponse detail = service.getAlertDetail(contactUser, 501);
+
+        assertEquals(DeliveryStatus.DELIVERED, alert.getDeliveryStatus());
+        assertNotNull(alert.getRecipientAck());
+        assertTrue(alert.getExpiresAt().isAfter(alert.getSentAt()));
+        assertEquals("123", detail.getCounselorPhone());
+        assertEquals("ASSIGNED_COUNSELOR", detail.getPhoneSource());
+        verify(emergencyAlertRepository).save(alert);
+    }
+
+    @Test
+    void getAlertDetail_whenDeliveryStatusFailedAndRevoked_returnsReadOnlyWithoutMutation() {
+        alert.setDeliveryStatus(DeliveryStatus.FAILED);
+        when(emergencyAlertRepository.findByIdWithDetails(501)).thenReturn(Optional.of(alert));
+        when(sharingPermissionService.canReceiveAlerts(contact)).thenReturn(false);
+
+        ContactAlertDetailResponse detail = service.getAlertDetail(contactUser, 501);
+
+        assertEquals(DeliveryStatus.FAILED, alert.getDeliveryStatus());
+        assertNull(alert.getRecipientAck());
+        verify(emergencyAlertRepository, never()).save(any());
+    }
+
+    @Test
+    void respond_whenDeliveryStatusFailedAndPermitted_promotesDeliveredAndSaves() {
+        alert.setDeliveryStatus(DeliveryStatus.FAILED);
+        when(emergencyAlertRepository.findByIdWithDetails(501)).thenReturn(Optional.of(alert));
+        when(emergencyAlertRepository.saveAndFlush(any())).thenReturn(alert);
+        when(sharingPermissionService.canReceiveAlerts(contact)).thenReturn(true);
+
+        ContactAlertDetailResponse detail = service.respond(contactUser, 501, ContactAlertResponseAction.CAN_HELP);
+
+        assertEquals(DeliveryStatus.DELIVERED, alert.getDeliveryStatus());
+        assertNotNull(alert.getRecipientAck());
+        assertTrue(detail.getCanHelp());
+        verify(emergencyAlertRepository).saveAndFlush(alert);
+    }
 }
