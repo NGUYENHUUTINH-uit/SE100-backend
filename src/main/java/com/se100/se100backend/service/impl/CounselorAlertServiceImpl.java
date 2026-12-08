@@ -109,6 +109,42 @@ public class CounselorAlertServiceImpl implements CounselorAlertService {
         SupportProfile profile = body.getProfileId() == null ? null :
                 supportProfileRepository.findById(body.getProfileId()).orElse(null);
 
+        List<EmergencyContact> activeContacts = emergencyContactRepository.findActiveByStudentId(student.getStudentId());
+        Map<Integer, EmergencyContact> contactMap = new HashMap<>();
+        EmergencyContact eligiblePrimary = null;
+        for (EmergencyContact c : activeContacts) {
+            contactMap.put(c.getContactId(), c);
+            if (Integer.valueOf(1).equals(c.getPriority())
+                    && Boolean.TRUE.equals(c.getIsVerified())
+                    && Boolean.TRUE.equals(c.getAlertPermission())) {
+                eligiblePrimary = c;
+            }
+        }
+
+        String requestedAlternateReason = hasText(body.getAlternateReason()) ? body.getAlternateReason().trim() : null;
+        Map<Integer, EmergencyContact> validatedContacts = new LinkedHashMap<>();
+        Map<Integer, String> alternateReasons = new HashMap<>();
+        for (Integer contactId : contactIds) {
+            EmergencyContact contact = contactMap.get(contactId);
+            if (contact == null || !Boolean.TRUE.equals(contact.getIsVerified())
+                    || !Boolean.TRUE.equals(contact.getAlertPermission()) || contact.getUser() == null) {
+                throw new AppException(ErrorCode.CONTACT_NOT_VERIFIED,
+                        "Người liên hệ chưa xác minh hoặc không có quyền nhận cảnh báo");
+            }
+
+            String alternateReason = requestedAlternateReason;
+            if (Integer.valueOf(2).equals(contact.getPriority()) && eligiblePrimary != null && alternateReason == null) {
+                if (contactIds.contains(eligiblePrimary.getContactId())) {
+                    alternateReason = "Gửi cảnh báo song song cùng người liên hệ chính";
+                } else {
+                    throw new AppException(ErrorCode.INVALID_REQUEST,
+                            "Khi bỏ qua người liên hệ chính (ưu tiên 1), vui lòng nhập lý do chọn người thay thế");
+                }
+            }
+            validatedContacts.put(contactId, contact);
+            alternateReasons.put(contactId, alternateReason);
+        }
+
         LocalDateTime now = LocalDateTime.now(com.se100.se100backend.config.TimeConfig.DEFAULT_ZONE);
         SupportRequest req;
         if (body.getRequestId() != null) {
@@ -134,46 +170,27 @@ public class CounselorAlertServiceImpl implements CounselorAlertService {
                     .description(body.getReason().trim())
                     .contactPhone(student.getPhoneNumber())
                     .build());
-            created.setStatus(RequestStatus.ACKNOWLEDGED);
-            created.setAcknowledgedAt(now);
-            req = supportRequestRepository.saveAndFlush(created);
-        }
-
-        List<EmergencyContact> activeContacts = emergencyContactRepository.findActiveByStudentId(student.getStudentId());
-        Map<Integer, EmergencyContact> contactMap = new HashMap<>();
-        EmergencyContact eligiblePrimary = null;
-        for (EmergencyContact c : activeContacts) {
-            contactMap.put(c.getContactId(), c);
-            if (Integer.valueOf(1).equals(c.getPriority())
-                    && Boolean.TRUE.equals(c.getIsVerified())
-                    && Boolean.TRUE.equals(c.getAlertPermission())) {
-                eligiblePrimary = c;
+            LocalDateTime ackTime = LocalDateTime.now(com.se100.se100backend.config.TimeConfig.DEFAULT_ZONE);
+            if (created.getCreatedAt() != null && ackTime.isBefore(created.getCreatedAt())) {
+                ackTime = created.getCreatedAt();
             }
+            now = ackTime;
+            created.setStatus(RequestStatus.ACKNOWLEDGED);
+            created.setAcknowledgedAt(ackTime);
+            req = supportRequestRepository.saveAndFlush(created);
         }
 
         int createdCount = 0;
         boolean anyContactDelivered = false;
         int failedContacts = 0;
-        for (Integer contactId : contactIds) {
-            EmergencyContact contact = contactMap.get(contactId);
-            if (contact == null || !Boolean.TRUE.equals(contact.getIsVerified())
-                    || !Boolean.TRUE.equals(contact.getAlertPermission()) || contact.getUser() == null) {
-                throw new AppException(ErrorCode.UNAUTHORIZED, "Người liên hệ chưa xác minh hoặc không có quyền nhận cảnh báo");
-            }
+        for (Map.Entry<Integer, EmergencyContact> entry : validatedContacts.entrySet()) {
+            Integer contactId = entry.getKey();
+            EmergencyContact contact = entry.getValue();
+            String alternateReason = alternateReasons.get(contactId);
 
             if (emergencyAlertRepository.findByRequestRequestIdAndContactContactIdAndDeletedAtIsNull(
                     req.getRequestId(), contactId).isPresent()) {
                 continue;
-            }
-
-            String alternateReason = hasText(body.getAlternateReason()) ? body.getAlternateReason().trim() : null;
-            if (Integer.valueOf(2).equals(contact.getPriority()) && eligiblePrimary != null && alternateReason == null) {
-                if (contactIds.contains(eligiblePrimary.getContactId())) {
-                    alternateReason = "Gửi cảnh báo song song cùng người liên hệ chính";
-                } else {
-                    throw new AppException(ErrorCode.INVALID_REQUEST,
-                            "Khi bỏ qua người liên hệ chính (ưu tiên 1), vui lòng nhập lý do chọn người thay thế");
-                }
             }
 
             EmergencyAlert alert = emergencyAlertRepository.save(EmergencyAlert.builder()
