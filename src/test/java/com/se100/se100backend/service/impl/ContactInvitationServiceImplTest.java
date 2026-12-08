@@ -21,6 +21,7 @@ import com.se100.se100backend.service.SystemLogService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
@@ -231,6 +232,7 @@ class ContactInvitationServiceImplTest {
         assertThat(contact.getIsVerified()).isTrue();
         assertThat(contact.getAlertPermission()).isFalse();
         assertThat(code.getVerifiedAt()).isNotNull();
+        verify(verificationRepository).saveAndFlush(code);
         // Không ghi log với tài khoản chưa commit (tránh treo do REQUIRES_NEW)
         verifyNoInteractions(systemLogService);
     }
@@ -282,14 +284,20 @@ class ContactInvitationServiceImplTest {
     void acceptInvitation_linksExistingContactAccount() {
         User contactUser = User.builder().userId(30).username(PHONE).role(UserRole.CONTACT).status(UserStatus.ACTIVE).build();
         EmergencyContact contact = invitation(5, PHONE, 2, LocalDateTime.now(), null);
-        when(verificationRepository.lockUsableCodes(eq(PHONE), any(), any())).thenReturn(List.of(usableCode(contact, "123456", 0)));
+        ContactVerification code = usableCode(contact, "123456", 0);
+        when(verificationRepository.lockUsableCodes(eq(PHONE), any(), any())).thenReturn(List.of(code));
         when(userRepository.getReferenceById(30)).thenReturn(contactUser);
         when(contactRepository.findActiveByUserId(30)).thenReturn(List.of(contact));
 
         assertThat(service.acceptInvitation(contactUser, "123456")).singleElement()
                 .satisfies(link -> assertThat(link.getStudentFullName()).isEqualTo("Trần Thị B"));
         assertThat(contact.getUser()).isSameAs(contactUser);
-        verify(systemLogService).log(contactUser, ContactInvitationServiceImpl.ACTION_ACCEPT, "Emergency_Contacts", 5,
+        assertThat(contact.getIsVerified()).isTrue();
+
+        InOrder inOrder = inOrder(verificationRepository, contactRepository, systemLogService);
+        inOrder.verify(verificationRepository).saveAndFlush(code);
+        inOrder.verify(contactRepository).saveAndFlush(contact);
+        inOrder.verify(systemLogService).log(contactUser, ContactInvitationServiceImpl.ACTION_ACCEPT, "Emergency_Contacts", 5,
                 LogResult.SUCCESS, null);
     }
 }

@@ -179,7 +179,8 @@ public class ContactInvitationServiceImpl implements ContactInvitationService {
     public List<LinkedStudentResponse> acceptInvitation(User contactUser, String code) {
         EmergencyContact invitation = redeem(contactUser.getUsername(), code);
         link(invitation, userRepository.getReferenceById(contactUser.getUserId()));
-        // Tài khoản người liên hệ đã tồn tại từ trước nên ghi log ngay được
+        contactRepository.saveAndFlush(invitation);
+        // Chỉ ghi log sau khi Emergency_Contacts đã lưu & vượt qua trigger fn_contact_rules()
         systemLogService.log(contactUser, ACTION_ACCEPT, TARGET, invitation.getContactId(), LogResult.SUCCESS, null);
 
         return contactRepository.findActiveByUserId(contactUser.getUserId()).stream()
@@ -208,6 +209,7 @@ public class ContactInvitationServiceImpl implements ContactInvitationService {
         for (ContactVerification verification : usable) {
             if (passwordEncoder.matches(code, verification.getCodeHash())) {
                 verification.setVerifiedAt(now);
+                verificationRepository.saveAndFlush(verification);
                 return verification.getContact();
             }
         }
