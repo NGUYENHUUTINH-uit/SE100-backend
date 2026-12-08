@@ -18,6 +18,10 @@ public interface CounselorSosService {
     /** Kèm nhật ký gọi và nhật ký hành động */
     CounselorSosResponse getDetail(User counselor, Integer requestId);
 
+    default CounselorSosResponse getDetail(User counselor, Integer requestId, boolean audit) {
+        return getDetail(counselor, requestId);
+    }
+
     /** "Đã tiếp nhận": gán cho chuyên viên và khóa sự kiện, người đến sau nhận lỗi xung đột */
     CounselorSosResponse acknowledge(User counselor, Integer requestId);
 

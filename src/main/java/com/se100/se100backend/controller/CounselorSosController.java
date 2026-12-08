@@ -35,9 +35,11 @@ public class CounselorSosController {
 
     @Operation(summary = "Chi tiết sự kiện SOS")
     @GetMapping("/{requestId}")
-    public ResponseEntity<ApiResponse<CounselorSosResponse>> detail(@AuthenticationPrincipal User counselor,
-                                                                    @PathVariable Integer requestId) {
-        return ResponseEntity.ok(ApiResponse.success(sosService.getDetail(counselor, requestId)));
+    public ResponseEntity<ApiResponse<CounselorSosResponse>> detail(
+            @AuthenticationPrincipal User counselor,
+            @PathVariable Integer requestId,
+            @RequestParam(defaultValue = "true") boolean audit) {
+        return ResponseEntity.ok(ApiResponse.success(sosService.getDetail(counselor, requestId, audit)));
     }
 
     @Operation(summary = "Đã tiếp nhận: khóa sự kiện cho chuyên viên này; người bấm sau nhận 409")
