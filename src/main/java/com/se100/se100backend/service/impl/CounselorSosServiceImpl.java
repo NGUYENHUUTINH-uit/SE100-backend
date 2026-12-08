@@ -55,9 +55,15 @@ public class CounselorSosServiceImpl implements CounselorSosService {
     @Override
     @Transactional
     public CounselorSosResponse getDetail(User counselor, Integer requestId) {
+        return getDetail(counselor, requestId, true);
+    }
+
+    @Override
+    @Transactional
+    public CounselorSosResponse getDetail(User counselor, Integer requestId, boolean audit) {
         SupportRequest request = supportRequestRepository.findActiveByIdAndSourceWithDetails(requestId, RequestSource.STUDENT_SOS)
                 .orElseThrow(() -> new AppException(ErrorCode.REQUEST_NOT_FOUND));
-        if (counselor != null) {
+        if (audit && counselor != null) {
             systemLogService.log(counselor, "VIEW_SOS_DETAIL", "SupportRequest", requestId, LogResult.SUCCESS,
                     "Xem chi tiết sự kiện SOS " + request.getRequestCode());
         }
