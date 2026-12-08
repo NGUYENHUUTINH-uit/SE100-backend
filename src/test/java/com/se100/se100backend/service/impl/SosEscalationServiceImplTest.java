@@ -44,7 +44,7 @@ class SosEscalationServiceImplTest {
 
         sos = SupportRequest.builder().requestId(5).requestCode("SOS-1").source(RequestSource.STUDENT_SOS)
                 .status(RequestStatus.PENDING).build();
-        when(supportRequestRepository.findIdsDueForBackupEscalation(eq(RequestSource.STUDENT_SOS), eq(RequestStatus.PENDING), any()))
+        when(supportRequestRepository.findIdsDueForBackupEscalation(eq(RequestSource.STUDENT_SOS), eq(SosEscalationServiceImpl.UNCLAIMED_SOS_STATUSES), any()))
                 .thenReturn(List.of(5));
         when(supportRequestRepository.findByIdForUpdate(5)).thenReturn(Optional.of(sos));
     }
@@ -106,11 +106,36 @@ class SosEscalationServiceImplTest {
         verifyNoInteractions(notificationRepository);
     }
 
+    @Test
+    void notifiesBackupWhenUnclaimedSosWasMarkedNeedRecontact() {
+        // Báo người liên hệ thất bại lúc tạo SOS chuyển trạng thái sang NEED_RECONTACT nhưng chưa ai nhận
+        sos.setStatus(RequestStatus.NEED_RECONTACT);
+        when(dutyShiftRepository.findCovering(any())).thenReturn(List.of());
+        when(userRepository.findActiveByRoleAndStatus(UserRole.COUNSELOR, UserStatus.ACTIVE))
+                .thenReturn(List.of(User.builder().userId(7).build()));
+
+        assertThat(service.notifyBackupForUnacknowledged()).isEqualTo(1);
+
+        assertThat(sos.getBackupNotifiedAt()).isNotNull();
+        assertThat(sos.getStatus()).isEqualTo(RequestStatus.NEED_RECONTACT);
+    }
+
+    @Test
+    void skipsNeedRecontactSosThatACounselorAlreadyOwns() {
+        // NEED_RECONTACT do chuyên viên gọi không được: đã có người phụ trách, không leo thang
+        sos.setStatus(RequestStatus.NEED_RECONTACT);
+        sos.setAssignedTo(Counselor.builder().counselorId(3).build());
+
+        assertThat(service.notifyBackupForUnacknowledged()).isZero();
+        assertThat(sos.getBackupNotifiedAt()).isNull();
+        verifyNoInteractions(notificationRepository, staffPushService);
+    }
+
     // ---------- Leo thang giám sát sau 8 phút ----------
 
     private void dueForOverdue() {
         sos.setBackupNotifiedAt(LocalDateTime.now().minusMinutes(5));
-        when(supportRequestRepository.findIdsDueForOverdueEscalation(eq(RequestSource.STUDENT_SOS), eq(RequestStatus.PENDING), any()))
+        when(supportRequestRepository.findIdsDueForOverdueEscalation(eq(RequestSource.STUDENT_SOS), eq(SosEscalationServiceImpl.UNCLAIMED_SOS_STATUSES), any()))
                 .thenReturn(List.of(5));
     }
 
@@ -166,6 +191,20 @@ class SosEscalationServiceImplTest {
     }
 
     @Test
+    void overdueEscalatesUnclaimedNeedRecontactSos() {
+        dueForOverdue();
+        sos.setStatus(RequestStatus.NEED_RECONTACT);
+        when(dutyShiftRepository.findCovering(any())).thenReturn(List.of());
+        when(userRepository.findActiveByRoleAndStatus(UserRole.ADMIN, UserStatus.ACTIVE))
+                .thenReturn(List.of(User.builder().userId(1).build()));
+
+        assertThat(service.escalateOverdueToSupervisor()).isEqualTo(1);
+
+        assertThat(sos.getStatus()).isEqualTo(RequestStatus.OVERDUE);
+        assertThat(sos.getEscalatedToSupervisorAt()).isNotNull();
+    }
+
+    @Test
     void skipsOutOfHoursSosWhenNoNightShiftCovering() {
         sos.setIsOutOfHours(true);
         sos.setShift(null);
@@ -209,7 +248,7 @@ class SosEscalationServiceImplTest {
         assertThat(service.notifyBackupForUnacknowledged()).isEqualTo(1);
         verify(staffPushService).pushSosEscalation(List.of(10), StaffPushService.Kind.SOS_BACKUP_ESCALATION, 5);
 
-        when(supportRequestRepository.findIdsDueForOverdueEscalation(eq(RequestSource.STUDENT_SOS), eq(RequestStatus.PENDING), any()))
+        when(supportRequestRepository.findIdsDueForOverdueEscalation(eq(RequestSource.STUDENT_SOS), eq(SosEscalationServiceImpl.UNCLAIMED_SOS_STATUSES), any()))
                 .thenReturn(List.of(5));
         assertThat(service.escalateOverdueToSupervisor()).isEqualTo(1);
         verify(staffPushService).pushSosEscalation(List.of(1), StaffPushService.Kind.SOS_OVERDUE_ESCALATION, 5);

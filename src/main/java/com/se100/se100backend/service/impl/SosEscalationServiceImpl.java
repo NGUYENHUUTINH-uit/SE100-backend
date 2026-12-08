@@ -20,7 +20,9 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
 import java.time.LocalDateTime;
+import java.util.EnumSet;
 import java.util.List;
+import java.util.Set;
 
 @Slf4j
 @Service
@@ -31,6 +33,8 @@ public class SosEscalationServiceImpl implements SosEscalationService {
     static final String ACTION_OVERDUE_ESCALATED = "SYSTEM_SOS_OVERDUE_ESCALATED";
     static final long LOCK_KEY_BACKUP_ESCALATION = 100_001L;
     static final long LOCK_KEY_OVERDUE_ESCALATION = 100_002L;
+    /** SOS chưa ai nhận: NEED_RECONTACT xảy ra khi báo người liên hệ thất bại hoặc chuyên viên bị khóa, vẫn phải leo thang. */
+    static final Set<RequestStatus> UNCLAIMED_SOS_STATUSES = EnumSet.of(RequestStatus.PENDING, RequestStatus.NEED_RECONTACT);
 
     private final SupportRequestRepository supportRequestRepository;
     private final DutyShiftRepository dutyShiftRepository;
@@ -105,12 +109,12 @@ public class SosEscalationServiceImpl implements SosEscalationService {
                 .map(c -> CounselorSosServiceImpl.positiveOr(c.getBackupEscalationMinutes(), CounselorSosServiceImpl.DEFAULT_BACKUP_MINUTES))
                 .orElse(CounselorSosServiceImpl.DEFAULT_BACKUP_MINUTES);
         List<Integer> dueIds = supportRequestRepository.findIdsDueForBackupEscalation(
-                RequestSource.STUDENT_SOS, RequestStatus.PENDING, now.minusMinutes(minutes));
+                RequestSource.STUDENT_SOS, UNCLAIMED_SOS_STATUSES, now.minusMinutes(minutes));
         int notified = 0;
         for (Integer id : dueIds) {
             // Khóa rồi kiểm tra lại: có thể vừa được tiếp nhận giữa lúc quét và lúc khóa
             SupportRequest request = supportRequestRepository.findByIdForUpdate(id).orElse(null);
-            if (request == null || request.getStatus() != RequestStatus.PENDING || request.getBackupNotifiedAt() != null) {
+            if (request == null || !isUnclaimed(request) || request.getBackupNotifiedAt() != null) {
                 continue;
             }
             List<DutyShift> coveringShifts = dutyShiftRepository.findCovering(now);
@@ -158,12 +162,12 @@ public class SosEscalationServiceImpl implements SosEscalationService {
                 .map(c -> CounselorSosServiceImpl.positiveOr(c.getOverdueMinutes(), CounselorSosServiceImpl.DEFAULT_OVERDUE_MINUTES))
                 .orElse(CounselorSosServiceImpl.DEFAULT_OVERDUE_MINUTES);
         List<Integer> dueIds = supportRequestRepository.findIdsDueForOverdueEscalation(
-                RequestSource.STUDENT_SOS, RequestStatus.PENDING, now.minusMinutes(minutes));
+                RequestSource.STUDENT_SOS, UNCLAIMED_SOS_STATUSES, now.minusMinutes(minutes));
         int escalated = 0;
         for (Integer id : dueIds) {
             SupportRequest request = supportRequestRepository.findByIdForUpdate(id).orElse(null);
             // ck_req_escalation_order: phải báo dự phòng trước rồi mới leo thang
-            if (request == null || request.getStatus() != RequestStatus.PENDING
+            if (request == null || !isUnclaimed(request)
                     || request.getBackupNotifiedAt() == null || request.getEscalatedToSupervisorAt() != null) {
                 continue;
             }
@@ -195,6 +199,10 @@ public class SosEscalationServiceImpl implements SosEscalationService {
             log.warn("Đã leo thang giám sát {} sự kiện SOS quá hạn", escalated);
         }
         return escalated;
+    }
+
+    private static boolean isUnclaimed(SupportRequest request) {
+        return UNCLAIMED_SOS_STATUSES.contains(request.getStatus()) && request.getAssignedTo() == null;
     }
 
     /** Đầu mối leo thang của ca; chưa xếp ca hoặc người đó bị khóa/ngừng hoạt động thì fallback sang mọi ADMIN đang ACTIVE */

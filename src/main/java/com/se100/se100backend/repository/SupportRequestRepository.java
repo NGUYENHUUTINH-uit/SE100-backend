@@ -83,26 +83,26 @@ public interface SupportRequestRepository extends JpaRepository<SupportRequest, 
     /** SOS quá hạn chưa ai tiếp nhận và chưa báo dự phòng (FR-29, BR-15: bỏ qua ngoài giờ khi chưa có ca trực). */
     @Query("""
             SELECT r.requestId FROM SupportRequest r
-            WHERE r.source = :source AND r.status = :status AND r.deletedAt IS NULL
+            WHERE r.source = :source AND r.status IN :statuses AND r.assignedTo IS NULL AND r.deletedAt IS NULL
               AND (r.isOutOfHours = false OR r.shift IS NOT NULL)
               AND r.backupNotifiedAt IS NULL AND r.isFalseSos = false AND r.createdAt <= :cutoff
             ORDER BY r.createdAt
             """)
     List<Integer> findIdsDueForBackupEscalation(@Param("source") RequestSource source,
-                                                @Param("status") com.se100.se100backend.enums.RequestStatus status,
+                                                @Param("statuses") Collection<RequestStatus> statuses,
                                                 @Param("cutoff") java.time.LocalDateTime cutoff);
 
     /** SOS đã báo dự phòng mà vẫn chưa ai nhận sau OverdueMinutes: cần leo thang giám sát (FR-29, BR-15). */
     @Query("""
             SELECT r.requestId FROM SupportRequest r
-            WHERE r.source = :source AND r.status = :status AND r.deletedAt IS NULL
+            WHERE r.source = :source AND r.status IN :statuses AND r.assignedTo IS NULL AND r.deletedAt IS NULL
               AND (r.isOutOfHours = false OR r.shift IS NOT NULL)
               AND r.backupNotifiedAt IS NOT NULL AND r.escalatedToSupervisorAt IS NULL
               AND r.isFalseSos = false AND r.createdAt <= :cutoff
             ORDER BY r.createdAt
             """)
     List<Integer> findIdsDueForOverdueEscalation(@Param("source") RequestSource source,
-                                                 @Param("status") com.se100.se100backend.enums.RequestStatus status,
+                                                 @Param("statuses") Collection<RequestStatus> statuses,
                                                  @Param("cutoff") java.time.LocalDateTime cutoff);
 
     @Query("""
