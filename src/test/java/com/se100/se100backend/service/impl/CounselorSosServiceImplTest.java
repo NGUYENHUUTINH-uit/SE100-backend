@@ -190,6 +190,10 @@ class CounselorSosServiceImplTest {
     @Test
     void markFalseSosOnce() {
         assignToMe();
+        assertCode(() -> service.markFalseSos(me, 5, new SosFalseRequest("chưa gọi")), ErrorCode.INVALID_REQUEST);
+        assertThat(sos.getIsFalseSos()).isNotEqualTo(Boolean.TRUE);
+
+        when(callLogRepository.existsByRequestRequestIdAndTargetType(5, CallTarget.STUDENT)).thenReturn(true);
         service.markFalseSos(me, 5, new SosFalseRequest("SV xác nhận bấm nhầm"));
         assertThat(sos.getIsFalseSos()).isTrue();
         assertThat(sos.getFalseSosMarkedBy()).isSameAs(meCounselor);
@@ -251,7 +255,8 @@ class CounselorSosServiceImplTest {
         fullService.logStudentCall(me, 5, new SosCallRequest(CallResult.ANSWERED, "đã liên lạc lại"));
         assertThat(sos.getStatus()).isEqualTo(RequestStatus.IN_PROGRESS);
 
-        // 3. Đánh dấu bấm nhầm -> bắn event FALSE_SOS trấn an Contact
+        // 3. Đánh dấu bấm nhầm (đã có cuộc gọi SV) -> bắn event FALSE_SOS trấn an Contact
+        when(callLogRepository.existsByRequestRequestIdAndTargetType(5, CallTarget.STUDENT)).thenReturn(true);
         fullService.markFalseSos(me, 5, new SosFalseRequest("Bấm nhầm"));
         verify(publisher).publishEvent(argThat((Object e) -> e instanceof com.se100.se100backend.event.SosStatusUpdatedEvent ev
                 && "FALSE_SOS".equals(ev.getUpdateKind())));

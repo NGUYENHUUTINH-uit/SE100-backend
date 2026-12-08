@@ -693,7 +693,7 @@ public class EmergencyAlertDispatchServiceImpl implements EmergencyAlertDispatch
                 .build());
 
         systemLogService.log(
-                alert.getCreatedBy(),
+                null, // gửi FCM là việc của hệ thống; CreatedBy của cảnh báo tự động chỉ là chuyên viên dự phòng
                 "SOS_FCM_SENT",
                 TARGET_ALERTS,
                 alertId,
@@ -727,7 +727,7 @@ public class EmergencyAlertDispatchServiceImpl implements EmergencyAlertDispatch
                 .build());
 
         systemLogService.log(
-                alert.getCreatedBy(),
+                null, // gửi FCM là việc của hệ thống; CreatedBy của cảnh báo tự động chỉ là chuyên viên dự phòng
                 "SOS_FCM_FAILED",
                 TARGET_ALERTS,
                 alertId,

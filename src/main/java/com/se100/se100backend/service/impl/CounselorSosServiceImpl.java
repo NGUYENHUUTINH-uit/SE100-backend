@@ -234,6 +234,12 @@ public class CounselorSosServiceImpl implements CounselorSosService {
         if (Boolean.TRUE.equals(r.getIsFalseSos())) {
             throw new AppException(ErrorCode.SOS_ALREADY_MARKED_FALSE);
         }
+        // Chỉ kết luận bấm nhầm sau khi đã liên lạc được với sinh viên (giống điều kiện đóng sự kiện)
+        if (!callLogRepository.existsByRequestRequestIdAndTargetType(requestId, CallTarget.STUDENT)) {
+            String msg = "Cần gọi và ghi nhật ký cuộc gọi với sinh viên trước khi đánh dấu SOS bấm nhầm";
+            deny(counselorUser, "MARK_FALSE_SOS", requestId, msg);
+            throw new AppException(ErrorCode.INVALID_REQUEST, msg);
+        }
         r.setIsFalseSos(true);
         r.setFalseSosReason(body.reason().trim());
         r.setFalseSosMarkedBy(o.counselor());
