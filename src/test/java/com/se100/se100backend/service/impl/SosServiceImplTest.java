@@ -294,6 +294,28 @@ class SosServiceImplTest {
                 assertEquals("Nguyễn Thị Mẹ", response.getPrimaryContactName());
         }
 
+        @Test
+        void getActiveSosReportsWhetherACounselorHasClaimedIt() {
+                when(studentRepository.findById(101)).thenReturn(Optional.of(student));
+                when(emergencyContactRepository.findActiveByStudentId(101)).thenReturn(List.of(primaryContact));
+                // Báo người liên hệ thất bại: NEED_RECONTACT nhưng chưa có chuyên viên nào nhận
+                SupportRequest unclaimed = SupportRequest.builder()
+                                .requestId(124)
+                                .requestCode("SOS-20261208-UNCLAIMED")
+                                .status(RequestStatus.NEED_RECONTACT)
+                                .source(RequestSource.STUDENT_SOS)
+                                .student(student)
+                                .build();
+                when(supportRequestRepository.findTopByStudentAndSourceAndStatusInOrderByCreatedAtDesc(
+                                eq(student), eq(RequestSource.STUDENT_SOS), anyCollection()))
+                                .thenReturn(Optional.of(unclaimed));
+
+                assertEquals(Boolean.FALSE, sosService.getActiveSos(studentUser).getAcknowledged());
+
+                unclaimed.setAssignedTo(com.se100.se100backend.entity.Counselor.builder().counselorId(5).build());
+                assertEquals(Boolean.TRUE, sosService.getActiveSos(studentUser).getAcknowledged());
+        }
+
     @Test
     void getActiveSosReturnsNullWhenNoActiveEvent() {
         when(studentRepository.findById(101)).thenReturn(Optional.of(student));

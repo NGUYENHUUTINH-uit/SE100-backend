@@ -27,6 +27,8 @@ public class SosResponse {
     String primaryContactPhone;
     Boolean contactResponded;
     Boolean outOfHours;
+    /** Đã có chuyên viên phụ trách; NEED_RECONTACT/OVERDUE vẫn có thể là chưa ai nhận nên app không suy từ status. */
+    Boolean acknowledged;
 
     public static SosResponse from(SupportRequest request, String primaryContactName, String primaryContactPhone) {
         return from(request, primaryContactName, primaryContactPhone, false);
@@ -51,6 +53,7 @@ public class SosResponse {
                 .primaryContactPhone(primaryContactPhone)
                 .contactResponded(contactResponded)
                 .outOfHours(Boolean.TRUE.equals(request.getIsOutOfHours()))
+                .acknowledged(request.getAssignedTo() != null)
                 .build();
     }
 }
