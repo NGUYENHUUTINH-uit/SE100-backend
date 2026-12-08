@@ -12,4 +12,5 @@ public class PublicHotlineResponse {
     String unitName;
     String emergencyPhone;
     String fallbackEmergencyPhone;
+    String serviceHoursDisplay;
 }
