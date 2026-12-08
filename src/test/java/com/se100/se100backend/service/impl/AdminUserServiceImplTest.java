@@ -5,8 +5,11 @@ import com.se100.se100backend.dto.admin.*;
 import com.se100.se100backend.entity.Counselor;
 import com.se100.se100backend.entity.RequestAction;
 import com.se100.se100backend.entity.Student;
+import com.se100.se100backend.entity.StudentConsent;
 import com.se100.se100backend.entity.SupportRequest;
 import com.se100.se100backend.entity.User;
+import com.se100.se100backend.enums.ConsentAction;
+import com.se100.se100backend.enums.ConsentScope;
 import com.se100.se100backend.enums.LogResult;
 import com.se100.se100backend.enums.RequestStatus;
 import com.se100.se100backend.enums.UserRole;
@@ -31,6 +34,7 @@ import org.springframework.data.domain.Sort;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 
@@ -145,6 +149,7 @@ class AdminUserServiceImplTest {
     @CsvSource({"PENDING,ACTIVE", "ACTIVE,LOCKED", "ACTIVE,SUSPENDED", "LOCKED,ACTIVE", "SUSPENDED,ACTIVE", "SUSPENDED,LOCKED"})
     void updateStatus_allowsValidTransitions(UserStatus from, UserStatus to) {
         User user = target(10, UserRole.STUDENT, from);
+        stubStudent(10, true, ConsentScope.values());
 
         service.updateStatus(admin, 10, statusRequest(to));
 
@@ -152,6 +157,31 @@ class AdminUserServiceImplTest {
         verify(refreshTokenService, to == UserStatus.ACTIVE ? never() : times(1)).revokeAll(10);
         verify(systemLogService).log(admin, AdminUserServiceImpl.ACTION_CHANGE_STATUS, "Users", 10, LogResult.SUCCESS,
                 from + " -> " + to + ". Lý do: Vi phạm quy định");
+    }
+
+    private void stubStudent(int id, boolean emailVerified, ConsentScope... granted) {
+        Student student = Student.builder().studentId(id).isEmailVerified(emailVerified).build();
+        long t = 0;
+        for (ConsentScope scope : granted) {
+            student.getConsents().add(StudentConsent.builder().consentId((int) ++t).scopeType(scope)
+                    .action(ConsentAction.GRANTED).consentedAt(LocalDateTime.of(2026, 12, 1, 8, 0).plusMinutes(t)).build());
+        }
+        when(studentRepository.findById(id)).thenReturn(Optional.of(student));
+    }
+
+    @Test
+    void updateStatus_explainsWhyAPendingStudentCannotBeActivatedYet() {
+        User user = target(10, UserRole.STUDENT, UserStatus.PENDING);
+        stubStudent(10, false, ConsentScope.values());
+        assertThatThrownBy(() -> service.updateStatus(admin, 10, statusRequest(UserStatus.ACTIVE)))
+                .isInstanceOf(AppException.class)
+                .hasMessageContaining("xác minh email");
+
+        stubStudent(10, true, ConsentScope.values()[0]);
+        assertThatThrownBy(() -> service.updateStatus(admin, 10, statusRequest(UserStatus.ACTIVE)))
+                .isInstanceOf(AppException.class)
+                .hasMessageContaining("còn thiếu " + (ConsentScope.values().length - 1));
+        assertThat(user.getStatus()).isEqualTo(UserStatus.PENDING);
     }
 
     @ParameterizedTest

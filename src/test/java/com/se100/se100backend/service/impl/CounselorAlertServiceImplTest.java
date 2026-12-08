@@ -173,4 +173,49 @@ class CounselorAlertServiceImplTest {
         verify(systemLogService).log(eq(counselorUser), eq("CREATE_MANUAL_ALERT"), eq("SupportRequest"), eq(501),
                 eq(LogResult.SUCCESS), anyString());
     }
+
+    private CreateCounselorAlertRequest followUpAlert() {
+        SupportRequest existingReq = SupportRequest.builder().requestId(600).student(student)
+                .status(RequestStatus.ACKNOWLEDGED).requestCode("REQ-600").build();
+        when(counselorRepository.findById(10)).thenReturn(Optional.of(counselor));
+        when(studentRepository.findById(20)).thenReturn(Optional.of(student));
+        when(emergencyContactRepository.findActiveByStudentId(20)).thenReturn(List.of(eligibleContact));
+        when(supportRequestRepository.findById(600)).thenReturn(Optional.of(existingReq));
+        CreateCounselorAlertRequest req = new CreateCounselorAlertRequest();
+        req.setStudentId(20);
+        req.setRequestId(600);
+        req.setReason("Gửi lại cảnh báo");
+        req.setContactIds(List.of(100));
+        return req;
+    }
+
+    @Test
+    void createManualAlert_resendsPreviouslyFailedAlertInPlace() {
+        CreateCounselorAlertRequest req = followUpAlert();
+        EmergencyAlert failed = EmergencyAlert.builder().alertId(710).contact(eligibleContact)
+                .deliveryStatus(DeliveryStatus.FAILED).build();
+        when(emergencyAlertRepository.findByRequestRequestIdAndContactContactIdAndDeletedAtIsNull(600, 100))
+                .thenReturn(Optional.of(failed));
+        when(deviceTokenService.findByUserId(30)).thenReturn(List.of(DeviceToken.builder().fcmToken("fcm-token-1").build()));
+        when(fcmPushService.sendSosAlert("fcm-token-1", 710)).thenReturn(FcmPushService.PushResult.sent());
+
+        service.createManualAlert(counselorUser, req);
+
+        verify(fcmPushService).sendSosAlert("fcm-token-1", 710);
+        assertThat(failed.getDeliveryStatus()).isEqualTo(DeliveryStatus.DELIVERED);
+        verify(emergencyAlertRepository).save(failed);
+    }
+
+    @Test
+    void createManualAlert_rejectsWhenEveryContactAlreadyHasAnActiveAlert() {
+        CreateCounselorAlertRequest req = followUpAlert();
+        when(emergencyAlertRepository.findByRequestRequestIdAndContactContactIdAndDeletedAtIsNull(600, 100))
+                .thenReturn(Optional.of(EmergencyAlert.builder().alertId(711).deliveryStatus(DeliveryStatus.DELIVERED).build()));
+
+        assertThatThrownBy(() -> service.createManualAlert(counselorUser, req))
+                .isInstanceOf(AppException.class)
+                .satisfies(ex -> assertThat(((AppException) ex).getErrorCode()).isEqualTo(ErrorCode.INVALID_REQUEST));
+        verify(fcmPushService, never()).sendSosAlert(anyString(), anyInt());
+        verify(requestActionRepository, never()).save(any());
+    }
 }

@@ -7,8 +7,11 @@ import com.se100.se100backend.entity.Counselor;
 import com.se100.se100backend.entity.EmergencyContact;
 import com.se100.se100backend.entity.Notification;
 import com.se100.se100backend.entity.RequestAction;
+import com.se100.se100backend.entity.Student;
+import com.se100.se100backend.entity.StudentConsent;
 import com.se100.se100backend.entity.SupportRequest;
 import com.se100.se100backend.entity.User;
+import com.se100.se100backend.enums.ConsentScope;
 import com.se100.se100backend.enums.LogResult;
 import com.se100.se100backend.enums.NotificationStatus;
 import com.se100.se100backend.enums.NotificationType;
@@ -272,6 +275,9 @@ public class AdminUserServiceImpl implements AdminUserService {
             throw new AppException(ErrorCode.INVALID_STATUS_TRANSITION,
                     "Không thể chuyển tài khoản từ " + from + " sang " + to);
         }
+        if (user.getRole() == UserRole.STUDENT && from == UserStatus.PENDING && to == UserStatus.ACTIVE) {
+            ensureStudentReadyForActivation(admin, user);
+        }
         if (to != UserStatus.ACTIVE) {
             ensureNotLastActiveAdmin(admin, user, ACTION_CHANGE_STATUS);
             // Access token bị chặn ngay ở JwtAuthenticationFilter; thu hồi refresh token để không làm mới được
@@ -286,6 +292,30 @@ public class AdminUserServiceImpl implements AdminUserService {
         systemLogService.log(admin, ACTION_CHANGE_STATUS, TARGET_USERS, userId, LogResult.SUCCESS,
                 from + " -> " + to + ". Lý do: " + request.getReason().trim() + warning);
         return toDetail(user);
+    }
+
+    /** Kiểm tra trước điều kiện của trigger fn_student_activation để báo đúng lý do thay vì lỗi 409 chung. */
+    private void ensureStudentReadyForActivation(User admin, User user) {
+        Student student = studentRepository.findById(user.getUserId()).orElse(null);
+        String reason = null;
+        if (student == null || !Boolean.TRUE.equals(student.getIsEmailVerified())) {
+            reason = "Sinh viên chưa xác minh email trường nên chưa thể kích hoạt. Sinh viên cần nhập mã OTP gửi tới email.";
+        } else {
+            List<StudentConsent> newestFirst = student.getConsents().stream()
+                    .sorted(Comparator.comparing(StudentConsent::getConsentedAt, Comparator.nullsFirst(Comparator.naturalOrder()))
+                            .thenComparing(StudentConsent::getConsentId, Comparator.nullsFirst(Comparator.naturalOrder()))
+                            .reversed())
+                    .toList();
+            int missing = ConsentScope.values().length - StudentConsentServiceImpl.grantedScopes(newestFirst).size();
+            if (missing > 0) {
+                reason = "Sinh viên chưa đồng ý đủ " + ConsentScope.values().length
+                        + " phạm vi thu thập dữ liệu (còn thiếu " + missing + ") nên chưa thể kích hoạt.";
+            }
+        }
+        if (reason != null) {
+            systemLogService.log(admin, ACTION_CHANGE_STATUS, TARGET_USERS, user.getUserId(), LogResult.DENIED, reason);
+            throw new AppException(ErrorCode.STUDENT_NOT_VERIFIED, reason);
+        }
     }
 
     @Override

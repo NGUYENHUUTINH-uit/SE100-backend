@@ -183,17 +183,22 @@ public class CounselorAlertServiceImpl implements CounselorAlertService {
         int createdCount = 0;
         boolean anyContactDelivered = false;
         int failedContacts = 0;
+        List<String> skippedContacts = new ArrayList<>();
         for (Map.Entry<Integer, EmergencyContact> entry : validatedContacts.entrySet()) {
             Integer contactId = entry.getKey();
             EmergencyContact contact = entry.getValue();
             String alternateReason = alternateReasons.get(contactId);
 
-            if (emergencyAlertRepository.findByRequestRequestIdAndContactContactIdAndDeletedAtIsNull(
-                    req.getRequestId(), contactId).isPresent()) {
+            // Mỗi người liên hệ chỉ có một cảnh báo/sự kiện (uq_emergency_alerts_request_contact).
+            // Cảnh báo FAILED được gửi lại ngay trên bản ghi đó (fn_alert_rules cho phép); còn lại thì bỏ qua và báo rõ.
+            EmergencyAlert existing = emergencyAlertRepository.findByRequestRequestIdAndContactContactIdAndDeletedAtIsNull(
+                    req.getRequestId(), contactId).orElse(null);
+            if (existing != null && existing.getDeliveryStatus() != DeliveryStatus.FAILED) {
+                skippedContacts.add(contact.getFullName());
                 continue;
             }
 
-            EmergencyAlert alert = emergencyAlertRepository.save(EmergencyAlert.builder()
+            EmergencyAlert alert = existing != null ? existing : emergencyAlertRepository.save(EmergencyAlert.builder()
                     .request(req)
                     .recipientType(RecipientType.CONTACT)
                     .contact(contact)
@@ -204,6 +209,9 @@ public class CounselorAlertServiceImpl implements CounselorAlertService {
                     .expiresAt(now.plusMinutes(15))
                     .createdBy(counselorUser)
                     .build());
+            if (existing != null) {
+                alert.setExpiresAt(now.plusMinutes(15));
+            }
 
             List<DeviceToken> tokens = deviceTokenService.findByUserId(contact.getUser().getUserId());
             boolean anySent = false;
@@ -224,6 +232,12 @@ public class CounselorAlertServiceImpl implements CounselorAlertService {
                 failedContacts++;
             }
             createdCount++;
+        }
+
+        if (createdCount == 0 && !body.isIncludeSchool()) {
+            throw new AppException(ErrorCode.INVALID_REQUEST,
+                    "Đã có cảnh báo đang gửi hoặc đã gửi tới " + String.join(", ", skippedContacts)
+                            + " cho sự kiện này; không gửi trùng.");
         }
 
         if (body.isIncludeSchool()) {
@@ -247,7 +261,8 @@ public class CounselorAlertServiceImpl implements CounselorAlertService {
         requestActionRepository.save(RequestAction.builder()
                 .request(req)
                 .actionType("ALERT_CREATED")
-                .note("Chuyên viên chủ động gửi " + createdCount + " cảnh báo: " + body.getReason().trim())
+                .note("Chuyên viên chủ động gửi " + createdCount + " cảnh báo: " + body.getReason().trim()
+                        + (skippedContacts.isEmpty() ? "" : " (bỏ qua vì đã có cảnh báo: " + String.join(", ", skippedContacts) + ")"))
                 .performedBy(counselor)
                 .build());
 
