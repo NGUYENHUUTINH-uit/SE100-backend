@@ -22,6 +22,7 @@ spring:
     port: ${MAIL_PORT:587}
     username: ${MAIL_USERNAME:}
     password: ${MAIL_PASSWORD:}
+    default-encoding: UTF-8
     properties:
       mail.smtp.auth: ${MAIL_SMTP_AUTH:true}
       mail.smtp.starttls.enable: ${MAIL_SMTP_STARTTLS:true}
@@ -67,6 +68,15 @@ app:
     resend-cooldown-seconds: ${STUDENT_REGISTRATION_RESEND_COOLDOWN_SECONDS:60}
     # Nhập sai quá số lần này thì mã bị hủy
     max-attempts: ${STUDENT_REGISTRATION_MAX_ATTEMPTS:5}
+  password-reset:
+    # Mã OTP khôi phục mật khẩu hết hạn sau bao lâu (khớp đếm ngược 05:00 trên Android)
+    code-ttl-minutes: ${PASSWORD_RESET_CODE_TTL_MINUTES:5}
+    # Khoảng cách tối thiểu giữa hai lần gửi mã
+    resend-cooldown-seconds: ${PASSWORD_RESET_RESEND_COOLDOWN_SECONDS:60}
+    # Nhập sai quá số lần này thì mã bị hủy
+    max-attempts: ${PASSWORD_RESET_MAX_ATTEMPTS:5}
+    # Thời hạn resetToken sau khi xác thực OTP thành công để đặt mật khẩu mới
+    token-ttl-minutes: ${PASSWORD_RESET_TOKEN_TTL_MINUTES:10}
   contact-invitation:
     # Lời mời người liên hệ còn hiệu lực trong bao lâu
     ttl-hours: ${CONTACT_INVITATION_TTL_HOURS:72}
