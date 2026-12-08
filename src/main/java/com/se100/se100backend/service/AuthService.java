@@ -13,6 +13,15 @@ public interface AuthService {
     /** Bước 2 đăng ký sinh viên: xác minh OTP, đặt mật khẩu, kích hoạt và đăng nhập luôn */
     LoginResponse verifyRegistration(VerifyRegistrationRequest request);
 
+    /** Bước 1 quên mật khẩu sinh viên: đối chiếu MSSV + email và gửi OTP về email trường */
+    ForgotPasswordResponse requestPasswordReset(ForgotPasswordRequest request);
+
+    /** Bước 2 quên mật khẩu sinh viên: xác minh OTP 6 số và cấp reset token dùng một lần */
+    VerifyPasswordResetOtpResponse verifyPasswordResetOtp(VerifyPasswordResetOtpRequest request);
+
+    /** Bước 3 quên mật khẩu sinh viên: đặt lại mật khẩu mới bằng reset token */
+    void resetPassword(ResetPasswordRequest request);
+
     /** Đăng nhập cổng nhân sự: chỉ COUNSELOR và ADMIN */
     LoginResponse staffLogin(LoginRequest request);
 

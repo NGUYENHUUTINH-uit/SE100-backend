@@ -23,6 +23,7 @@ import com.se100.se100backend.security.JwtTokenProvider;
 import com.se100.se100backend.service.AuthService;
 import com.se100.se100backend.service.ContactInvitationService;
 import com.se100.se100backend.service.DeviceTokenService;
+import com.se100.se100backend.service.PasswordResetService;
 import com.se100.se100backend.service.RefreshTokenService;
 import com.se100.se100backend.service.StudentRegistrationService;
 import com.se100.se100backend.service.SystemLogService;
@@ -53,6 +54,9 @@ public class AuthServiceImpl implements AuthService {
     static final String ACTION_CHANGE_PASSWORD = "CHANGE_PASSWORD";
     static final String ACTION_STUDENT_REGISTER = "STUDENT_REGISTER";
     static final String ACTION_STUDENT_VERIFY_EMAIL = "STUDENT_VERIFY_EMAIL";
+    static final String ACTION_PASSWORD_RESET_REQUEST = "PASSWORD_RESET_REQUEST";
+    static final String ACTION_PASSWORD_RESET_VERIFY = "PASSWORD_RESET_VERIFY";
+    static final String ACTION_PASSWORD_RESET_COMPLETE = "PASSWORD_RESET_COMPLETE";
 
     private static final Set<UserRole> ALL_ROLES = EnumSet.allOf(UserRole.class);
     private static final Set<UserRole> STAFF_ROLES = EnumSet.of(UserRole.COUNSELOR, UserRole.ADMIN);
@@ -63,6 +67,7 @@ public class AuthServiceImpl implements AuthService {
     private final CounselorRepository counselorRepository;
     private final StudentRepository studentRepository;
     private final StudentRegistrationService studentRegistrationService;
+    private final PasswordResetService passwordResetService;
     private final StudentConsentRepository studentConsentRepository;
     private final EmergencyContactRepository emergencyContactRepository;
     private final PasswordEncoder passwordEncoder;
@@ -87,11 +92,13 @@ public class AuthServiceImpl implements AuthService {
                            RefreshTokenService refreshTokenService,
                            SystemLogService systemLogService,
                            DeviceTokenService deviceTokenService,
-                           ContactInvitationService contactInvitationService) {
+                           ContactInvitationService contactInvitationService,
+                           PasswordResetService passwordResetService) {
         this.userRepository = userRepository;
         this.counselorRepository = counselorRepository;
         this.studentRepository = studentRepository;
         this.studentRegistrationService = studentRegistrationService;
+        this.passwordResetService = passwordResetService;
         this.studentConsentRepository = studentConsentRepository;
         this.emergencyContactRepository = emergencyContactRepository;
         this.passwordEncoder = passwordEncoder;
@@ -100,6 +107,23 @@ public class AuthServiceImpl implements AuthService {
         this.systemLogService = systemLogService;
         this.deviceTokenService = deviceTokenService;
         this.contactInvitationService = contactInvitationService;
+    }
+
+    public AuthServiceImpl(UserRepository userRepository,
+                           CounselorRepository counselorRepository,
+                           StudentRepository studentRepository,
+                           StudentRegistrationService studentRegistrationService,
+                           StudentConsentRepository studentConsentRepository,
+                           EmergencyContactRepository emergencyContactRepository,
+                           PasswordEncoder passwordEncoder,
+                           JwtTokenProvider tokenProvider,
+                           RefreshTokenService refreshTokenService,
+                           SystemLogService systemLogService,
+                           DeviceTokenService deviceTokenService,
+                           ContactInvitationService contactInvitationService) {
+        this(userRepository, counselorRepository, studentRepository, studentRegistrationService,
+                studentConsentRepository, emergencyContactRepository, passwordEncoder, tokenProvider,
+                refreshTokenService, systemLogService, deviceTokenService, contactInvitationService, null);
     }
 
     public AuthServiceImpl(UserRepository userRepository,
@@ -115,7 +139,7 @@ public class AuthServiceImpl implements AuthService {
                            ContactInvitationService contactInvitationService) {
         this(userRepository, counselorRepository, studentRepository, null, studentConsentRepository,
                 emergencyContactRepository, passwordEncoder, tokenProvider, refreshTokenService,
-                systemLogService, deviceTokenService, contactInvitationService);
+                systemLogService, deviceTokenService, contactInvitationService, null);
     }
 
     @PostConstruct
@@ -153,6 +177,46 @@ public class AuthServiceImpl implements AuthService {
         systemLogService.log(user, ACTION_STUDENT_VERIFY_EMAIL, LogResult.SUCCESS);
         registerDevice(user, request);
         return buildLoginResponse(user);
+    }
+
+    @Override
+    public ForgotPasswordResponse requestPasswordReset(ForgotPasswordRequest request) {
+        PasswordResetService.Requested requested;
+        try {
+            requested = passwordResetService.requestReset(request);
+        } catch (AppException ex) {
+            systemLogService.log(null, ACTION_PASSWORD_RESET_REQUEST, LogResult.DENIED);
+            throw ex;
+        }
+        systemLogService.log(requested.user(), ACTION_PASSWORD_RESET_REQUEST, LogResult.SUCCESS);
+        return requested.response();
+    }
+
+    @Override
+    public VerifyPasswordResetOtpResponse verifyPasswordResetOtp(VerifyPasswordResetOtpRequest request) {
+        PasswordResetService.Verified verified;
+        try {
+            verified = passwordResetService.verifyOtp(request.getEmail(), request.getOtp());
+        } catch (AppException ex) {
+            systemLogService.log(null, ACTION_PASSWORD_RESET_VERIFY, LogResult.DENIED);
+            throw ex;
+        }
+        systemLogService.log(verified.user(), ACTION_PASSWORD_RESET_VERIFY, LogResult.SUCCESS);
+        return verified.response();
+    }
+
+    @Override
+    public void resetPassword(ResetPasswordRequest request) {
+        User user;
+        try {
+            user = passwordResetService.resetPassword(request);
+        } catch (AppException ex) {
+            systemLogService.log(null, ACTION_PASSWORD_RESET_COMPLETE, LogResult.DENIED);
+            throw ex;
+        }
+        // Xóa khóa đăng nhập sai nếu trước đó sinh viên quên mật khẩu nên thử sai nhiều lần
+        loginAttemptLimiter.recordSuccess(user.getUserId());
+        systemLogService.log(user, ACTION_PASSWORD_RESET_COMPLETE, LogResult.SUCCESS);
     }
 
     @Override
