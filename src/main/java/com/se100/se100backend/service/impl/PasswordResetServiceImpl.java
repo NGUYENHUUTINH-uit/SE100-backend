@@ -165,7 +165,7 @@ public class PasswordResetServiceImpl implements PasswordResetService {
         v.setConsumedAt(now);
         verificationRepository.expireActiveChallenges(user.getUserId(), now);
 
-        if (request.isLogoutAllDevices()) {
+        if (!Boolean.FALSE.equals(request.getLogoutAllDevices())) {
             refreshTokenService.revokeAll(user.getUserId());
         }
         return user;

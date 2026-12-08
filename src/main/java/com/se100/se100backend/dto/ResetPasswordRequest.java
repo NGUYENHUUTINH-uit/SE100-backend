@@ -30,5 +30,5 @@ public class ResetPasswordRequest {
     String confirmNewPassword;
 
     @Builder.Default
-    boolean logoutAllDevices = true;
+    Boolean logoutAllDevices = true;
 }
