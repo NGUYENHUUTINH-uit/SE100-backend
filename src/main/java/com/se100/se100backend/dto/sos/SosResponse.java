@@ -26,6 +26,7 @@ public class SosResponse {
     String primaryContactName;
     String primaryContactPhone;
     Boolean contactResponded;
+    Boolean outOfHours;
 
     public static SosResponse from(SupportRequest request, String primaryContactName, String primaryContactPhone) {
         return from(request, primaryContactName, primaryContactPhone, false);
@@ -49,6 +50,7 @@ public class SosResponse {
                 .primaryContactName(primaryContactName)
                 .primaryContactPhone(primaryContactPhone)
                 .contactResponded(contactResponded)
+                .outOfHours(Boolean.TRUE.equals(request.getIsOutOfHours()))
                 .build();
     }
 }
