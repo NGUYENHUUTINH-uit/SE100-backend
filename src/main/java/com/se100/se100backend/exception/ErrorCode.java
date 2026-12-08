@@ -38,6 +38,7 @@ public enum ErrorCode {
     STUDENT_ALREADY_REGISTERED(2015, "Mã sinh viên hoặc email này đã đăng ký tài khoản", HttpStatus.CONFLICT),
     OTP_RESEND_TOO_SOON(2016, "Vui lòng đợi trước khi yêu cầu mã xác minh mới", HttpStatus.TOO_MANY_REQUESTS),
     STUDENT_NOT_FOUND(2017, "Không tìm thấy hồ sơ sinh viên", HttpStatus.NOT_FOUND),
+    PASSWORD_RESET_ACCOUNT_NOT_FOUND(2018, "Không tìm thấy tài khoản sinh viên khớp với mã sinh viên và email trường", HttpStatus.BAD_REQUEST),
 
     // Lỗi người liên hệ khẩn cấp (30xx)
     CONTACT_MAX_LIMIT(3001, "Mỗi sinh viên chỉ được đăng ký tối đa 2 người liên hệ khẩn cấp", HttpStatus.BAD_REQUEST),
@@ -50,6 +51,7 @@ public enum ErrorCode {
     INVITATION_NOT_PENDING(3009, "Lời mời đã được chấp nhận, đã hết hạn hoặc đã bị thu hồi", HttpStatus.BAD_REQUEST),
     CONTACT_SELF_INVITE(3010, "Không thể mời chính số điện thoại của bạn làm người liên hệ", HttpStatus.BAD_REQUEST),
     PHONE_INVALID(3011, "Số điện thoại không hợp lệ", HttpStatus.BAD_REQUEST),
+    RESET_TOKEN_INVALID_OR_EXPIRED(3012, "Phiên đặt lại mật khẩu không hợp lệ hoặc đã hết hạn, vui lòng xác thực lại mã OTP", HttpStatus.BAD_REQUEST),
 
     // Lỗi Lịch hẹn & Tham vấn (40xx)
     SLOT_ALREADY_BOOKED(4001, "Suất trống này đã có lịch hẹn được đặt", HttpStatus.CONFLICT),

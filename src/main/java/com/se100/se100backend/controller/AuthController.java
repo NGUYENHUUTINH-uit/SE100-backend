@@ -43,6 +43,29 @@ public class AuthController {
                 authService.verifyRegistration(request)));
     }
 
+    @Operation(summary = "Quên mật khẩu - bước 1: đối chiếu MSSV + email trường và gửi OTP qua email",
+            description = "Gọi lại với cùng MSSV + email để gửi lại mã (tối thiểu 60 giây giữa hai lần).")
+    @PostMapping("/forgot-password")
+    public ResponseEntity<ApiResponse<ForgotPasswordResponse>> requestPasswordReset(@Valid @RequestBody ForgotPasswordRequest request) {
+        return ResponseEntity.ok(ApiResponse.success("Đã gửi mã OTP khôi phục mật khẩu tới email trường",
+                authService.requestPasswordReset(request)));
+    }
+
+    @Operation(summary = "Quên mật khẩu - bước 2: xác minh OTP 6 số và cấp reset token dùng một lần")
+    @PostMapping("/forgot-password/verify")
+    public ResponseEntity<ApiResponse<VerifyPasswordResetOtpResponse>> verifyPasswordResetOtp(
+            @Valid @RequestBody VerifyPasswordResetOtpRequest request) {
+        return ResponseEntity.ok(ApiResponse.success("Xác thực mã OTP thành công",
+                authService.verifyPasswordResetOtp(request)));
+    }
+
+    @Operation(summary = "Quên mật khẩu - bước 3: đặt lại mật khẩu mới (tuỳ chọn đăng xuất khỏi mọi thiết bị)")
+    @PostMapping("/reset-password")
+    public ResponseEntity<ApiResponse<Void>> resetPassword(@Valid @RequestBody ResetPasswordRequest request) {
+        authService.resetPassword(request);
+        return ResponseEntity.ok(ApiResponse.success("Đặt lại mật khẩu thành công, vui lòng đăng nhập lại", null));
+    }
+
     @Operation(summary = "Đăng nhập hệ thống (Sinh viên, Chuyên viên, Người liên hệ, Quản trị viên)")
     @PostMapping("/login")
     public ResponseEntity<ApiResponse<LoginResponse>> login(@Valid @RequestBody LoginRequest request) {
