@@ -309,6 +309,8 @@ public class CounselorSosServiceImpl implements CounselorSosService {
         List<Integer> ids = requests.stream().map(SupportRequest::getRequestId).filter(Objects::nonNull).toList();
         Map<Integer, CounselorSosResponse.AlertSummaryItem> summaries = loadAlertSummaries(ids);
         Set<Integer> misclickUpdateIds = loadMisclickRequestIds(ids);
+        // Danh sách hàng đợi không tải lịch sử cuộc gọi; vẫn cần biết đã gọi sinh viên chưa (thẻ "Chưa gọi sinh viên")
+        Set<Integer> studentCalledIds = new HashSet<>(callLogRepository.findRequestIdsWithTarget(ids, CallTarget.STUDENT));
 
         int myActiveCount = 0;
         if (viewer != null) {
@@ -324,7 +326,8 @@ public class CounselorSosServiceImpl implements CounselorSosService {
                     boolean misclickNote = Boolean.TRUE.equals(r.getIsFalseSos()) || misclickUpdateIds.contains(r.getRequestId());
                     CounselorSosResponse.AlertSummaryItem summary = summaries.getOrDefault(
                             r.getRequestId(), CounselorSosResponse.AlertSummaryItem.empty());
-                    return toResponse(r, viewer, minutes, withHistory, summary, misclickNote, viewerActive);
+                    return toResponse(r, viewer, minutes, withHistory, summary, misclickNote, viewerActive,
+                            studentCalledIds.contains(r.getRequestId()));
                 })
                 .toList();
     }
@@ -440,7 +443,8 @@ public class CounselorSosServiceImpl implements CounselorSosService {
                                                    boolean withHistory,
                                                    CounselorSosResponse.AlertSummaryItem alertSummary,
                                                    boolean hasMisclickNote,
-                                                   int myActiveSosCount) {
+                                                   int myActiveSosCount,
+                                                   boolean hasStudentCallLog) {
         Counselor assigned = r.getAssignedTo();
         List<CallLog> calls = r.getCallLogs() == null ? List.of() : r.getCallLogs();
         return CounselorSosResponse.builder()
@@ -472,7 +476,7 @@ public class CounselorSosServiceImpl implements CounselorSosService {
                 .hasMisclickNote(hasMisclickNote)
                 .myActiveSosCount(myActiveSosCount)
                 .alertSummary(alertSummary != null ? alertSummary : CounselorSosResponse.AlertSummaryItem.empty())
-                .hasStudentCallLog(withHistory && calls.stream().anyMatch(c -> c.getTargetType() == CallTarget.STUDENT))
+                .hasStudentCallLog(hasStudentCallLog)
                 .callLogs(!withHistory ? null : calls.stream()
                         .map(c -> new CounselorSosResponse.CallLogItem(c.getCallId(), c.getTargetType(), c.getResult(),
                                 c.getNote(), c.getCalledAt(), c.getCalledBy() == null ? null : c.getCalledBy().getFullName()))

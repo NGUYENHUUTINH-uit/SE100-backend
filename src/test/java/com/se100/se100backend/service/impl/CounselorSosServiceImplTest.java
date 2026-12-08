@@ -15,6 +15,7 @@ import java.util.List;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
@@ -116,6 +117,17 @@ class CounselorSosServiceImplTest {
         when(supportRequestRepository.findAllActiveBySourceWithDetails(RequestSource.STUDENT_SOS)).thenReturn(List.of(sos, closed, falseSos));
 
         assertThat(service.listActive(me)).extracting(CounselorSosResponse::getRequestId).containsExactly(5, 7);
+    }
+
+    @Test
+    void queueReportsStudentCallWithoutLoadingHistory() {
+        SupportRequest other = SupportRequest.builder().requestId(8).status(RequestStatus.ACKNOWLEDGED).student(sos.getStudent()).build();
+        when(supportRequestRepository.findAllActiveBySourceWithDetails(RequestSource.STUDENT_SOS)).thenReturn(List.of(sos, other));
+        when(callLogRepository.findRequestIdsWithTarget(anyCollection(), eq(CallTarget.STUDENT))).thenReturn(List.of(5));
+
+        assertThat(service.listActive(me))
+                .extracting(CounselorSosResponse::getRequestId, CounselorSosResponse::isHasStudentCallLog)
+                .containsExactly(tuple(5, true), tuple(8, false));
     }
 
     // ---------- Thao tác sau khi tiếp nhận ----------
