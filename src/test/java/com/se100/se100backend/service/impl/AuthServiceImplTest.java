@@ -130,6 +130,16 @@ class AuthServiceImplTest {
     }
 
     @Test
+    void staffLogin_unknownUserLocksLikeARealAccount() {
+        when(userRepository.findByUsernameAndDeletedAtIsNull(anyString())).thenReturn(Optional.empty());
+        for (int i = 0; i < com.se100.se100backend.security.LoginAttemptLimiter.MAX_FAILURES; i++) {
+            assertError(() -> authService.staffLogin(request("WrongPass1")), ErrorCode.INVALID_CREDENTIALS);
+        }
+        // Không tồn tại cũng trả 429 như tài khoản thật bị khóa: không dò được tài khoản nào có thật
+        assertError(() -> authService.staffLogin(request("WrongPass1")), ErrorCode.TOO_MANY_LOGIN_ATTEMPTS);
+    }
+
+    @Test
     void staffLogin_wrongPasswordAndUnknownUserReturnSameError() {
         user(UserRole.COUNSELOR, UserStatus.ACTIVE);
         assertError(() -> authService.staffLogin(request("WrongPass1")), ErrorCode.INVALID_CREDENTIALS);

@@ -215,19 +215,19 @@ public class AuthServiceImpl implements AuthService {
             throw ex;
         }
         // Xóa khóa đăng nhập sai nếu trước đó sinh viên quên mật khẩu nên thử sai nhiều lần
-        loginAttemptLimiter.recordSuccess(user.getUserId());
+        loginAttemptLimiter.recordSuccess(limiterKey(user, null, null));
         systemLogService.log(user, ACTION_PASSWORD_RESET_COMPLETE, LogResult.SUCCESS);
     }
 
     @Override
     public LoginResponse login(LoginRequest request) {
-        return buildLoginResponse(authenticate(findByUsername(request.getUsername()), request.getPassword(),
+        return buildLoginResponse(authenticate(findByUsername(request.getUsername()), request.getUsername(), request.getPassword(),
                 ALL_ROLES, ErrorCode.UNAUTHORIZED, ACTION_LOGIN));
     }
 
     @Override
     public LoginResponse staffLogin(LoginRequest request) {
-        return buildLoginResponse(authenticate(findByUsername(request.getUsername()), request.getPassword(),
+        return buildLoginResponse(authenticate(findByUsername(request.getUsername()), request.getUsername(), request.getPassword(),
                 STAFF_ROLES, ErrorCode.STAFF_ONLY, ACTION_STAFF_LOGIN));
     }
 
@@ -239,7 +239,7 @@ public class AuthServiceImpl implements AuthService {
                 ? studentRepository.findActiveByEmail(identifier)
                 : studentRepository.findActiveByStudentCode(identifier);
 
-        User user = authenticate(student.map(Student::getUser), request.getPassword(),
+        User user = authenticate(student.map(Student::getUser), identifier, request.getPassword(),
                 STUDENT_ROLES, ErrorCode.STUDENT_ONLY, ACTION_STUDENT_LOGIN);
         registerDevice(user, request);
         return buildLoginResponse(user);
@@ -252,7 +252,7 @@ public class AuthServiceImpl implements AuthService {
         Optional<User> candidate = PhoneNumberNormalizer.normalize(request.getPhoneNumber())
                 .flatMap(userRepository::findByUsernameAndDeletedAtIsNull);
 
-        User user = authenticate(candidate, request.getPassword(),
+        User user = authenticate(candidate, request.getPhoneNumber(), request.getPassword(),
                 CONTACT_ROLES, ErrorCode.CONTACT_ONLY, ACTION_CONTACT_LOGIN);
         registerDevice(user, request);
         return buildLoginResponse(user);
@@ -365,10 +365,20 @@ public class AuthServiceImpl implements AuthService {
      */
     private final LoginAttemptLimiter loginAttemptLimiter = new LoginAttemptLimiter();
 
-    private User authenticate(Optional<User> candidate, String password, Set<UserRole> allowedRoles,
+    /**
+     * Tài khoản thật đếm theo UserID; tên đăng nhập không tồn tại đếm theo cổng + tên đã nhập, để cũng bị khóa
+     * sau MAX_FAILURES lần như tài khoản thật (không lộ tài khoản nào tồn tại qua lỗi 429).
+     */
+    private static String limiterKey(User user, String action, String identifier) {
+        if (user != null) return "u:" + user.getUserId();
+        return "x:" + action + ":" + (identifier == null ? "" : identifier.trim().toLowerCase(java.util.Locale.ROOT));
+    }
+
+    private User authenticate(Optional<User> candidate, String identifier, String password, Set<UserRole> allowedRoles,
                               ErrorCode wrongPortalError, String action) {
         User user = candidate.filter(found -> !found.isDeleted()).orElse(null);
-        if (user != null && loginAttemptLimiter.isLocked(user.getUserId())) {
+        String limiterKey = limiterKey(user, action, identifier);
+        if (loginAttemptLimiter.isLocked(limiterKey)) {
             systemLogService.log(user, action, LogResult.DENIED);
             throw new AppException(ErrorCode.TOO_MANY_LOGIN_ATTEMPTS);
         }
@@ -376,9 +386,7 @@ public class AuthServiceImpl implements AuthService {
         String hashToCheck = user != null ? user.getPasswordHash() : dummyPasswordHash;
         boolean passwordMatches = passwordEncoder.matches(password, hashToCheck);
         if (user == null || !passwordMatches) {
-            if (user != null) {
-                loginAttemptLimiter.recordFailure(user.getUserId());
-            }
+            loginAttemptLimiter.recordFailure(limiterKey);
             systemLogService.log(user, action, LogResult.DENIED);
             throw new AppException(ErrorCode.INVALID_CREDENTIALS);
         }
@@ -396,7 +404,7 @@ public class AuthServiceImpl implements AuthService {
             throw new AppException(wrongPortalError);
         }
 
-        loginAttemptLimiter.recordSuccess(user.getUserId());
+        loginAttemptLimiter.recordSuccess(limiterKey);
         systemLogService.log(user, action, LogResult.SUCCESS);
         return user;
     }
