@@ -22,24 +22,24 @@ class LoginAttemptLimiterTest {
         MutableClock clock = new MutableClock();
         LoginAttemptLimiter limiter = new LoginAttemptLimiter(clock);
 
-        for (int i = 0; i < LoginAttemptLimiter.MAX_FAILURES - 1; i++) limiter.recordFailure(7);
-        assertThat(limiter.isLocked(7)).isFalse();
-        limiter.recordFailure(7);
-        assertThat(limiter.isLocked(7)).isTrue();
-        assertThat(limiter.isLocked(8)).isFalse(); // tài khoản khác không bị ảnh hưởng
+        for (int i = 0; i < LoginAttemptLimiter.MAX_FAILURES - 1; i++) limiter.recordFailure("u:7");
+        assertThat(limiter.isLocked("u:7")).isFalse();
+        limiter.recordFailure("u:7");
+        assertThat(limiter.isLocked("u:7")).isTrue();
+        assertThat(limiter.isLocked("u:8")).isFalse(); // tài khoản khác không bị ảnh hưởng
 
         clock.now = clock.now.plus(LoginAttemptLimiter.LOCK_DURATION);
-        assertThat(limiter.isLocked(7)).isFalse();
-        limiter.recordFailure(7); // hết khóa thì đếm lại từ đầu
-        assertThat(limiter.isLocked(7)).isFalse();
+        assertThat(limiter.isLocked("u:7")).isFalse();
+        limiter.recordFailure("u:7"); // hết khóa thì đếm lại từ đầu
+        assertThat(limiter.isLocked("u:7")).isFalse();
     }
 
     @Test
     void successResetsCounter() {
         LoginAttemptLimiter limiter = new LoginAttemptLimiter(new MutableClock());
-        for (int i = 0; i < LoginAttemptLimiter.MAX_FAILURES - 1; i++) limiter.recordFailure(7);
-        limiter.recordSuccess(7);
-        limiter.recordFailure(7);
-        assertThat(limiter.isLocked(7)).isFalse();
+        for (int i = 0; i < LoginAttemptLimiter.MAX_FAILURES - 1; i++) limiter.recordFailure("u:7");
+        limiter.recordSuccess("u:7");
+        limiter.recordFailure("u:7");
+        assertThat(limiter.isLocked("u:7")).isFalse();
     }
 }
