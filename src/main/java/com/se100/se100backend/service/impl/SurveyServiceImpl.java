@@ -126,6 +126,7 @@ public class SurveyServiceImpl implements SurveyService {
         if (Boolean.TRUE.equals(survey.getIsApproved())) {
             throw new AppException(ErrorCode.SURVEY_ALREADY_APPROVED);
         }
+        ensureStoredStructureValid(survey);
 
         survey.setIsApproved(true);
         survey.setApprovedBy(counselor);
@@ -152,6 +153,7 @@ public class SurveyServiceImpl implements SurveyService {
         if (!Boolean.TRUE.equals(survey.getIsApproved())) {
             throw new AppException(ErrorCode.SURVEY_ACTIVE_VERSION_CONFLICT);
         }
+        ensureStoredStructureValid(survey);
 
         // Hủy kích hoạt các phiên bản khác của cùng bộ đề
         surveyRepository.deactivateOtherVersions(survey.getTitle(), survey.getSurveyId());
@@ -247,6 +249,15 @@ public class SurveyServiceImpl implements SurveyService {
         if (expectedMin - 1 != rules.getMaxScore()) {
             throw new AppException(ErrorCode.SURVEY_INVALID_SCORING, "Ngưỡng cuối phải kết thúc ở maxScore (" + rules.getMaxScore() + ")");
         }
+    }
+
+    // Bộ đã lưu từ trước khi có kiểm tra ngưỡng (vd. ngưỡng chồng nhau) không được duyệt/kích hoạt.
+    private void ensureStoredStructureValid(Survey survey) {
+        ScoringRulesDto rules = parseScoringRules(survey.getScoringRules());
+        if (rules == null || rules.getMaxScore() == null || rules.getThresholds() == null || rules.getThresholds().isEmpty()) {
+            throw new AppException(ErrorCode.SURVEY_INVALID_SCORING, "Bộ khảo sát thiếu quy tắc tính điểm hợp lệ");
+        }
+        validateSurveyStructure(parseQuestions(survey.getQuestions()), rules);
     }
 
     // =========================================================================

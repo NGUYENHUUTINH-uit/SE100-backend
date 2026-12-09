@@ -154,6 +154,8 @@ class SurveyServiceImplTest {
                 .version("v1.0")
                 .isApproved(false)
                 .createdBy(adminUser)
+                .questions(json(sampleRequest().getQuestions()))
+                .scoringRules(json(sampleRequest().getScoringRules()))
                 .build();
 
         when(counselorRepository.findById(2)).thenReturn(Optional.of(counselorEntity));
@@ -202,6 +204,8 @@ class SurveyServiceImplTest {
                 .title("Khảo sát căng thẳng học đường")
                 .isApproved(true)
                 .isActiveVersion(false)
+                .questions(json(sampleRequest().getQuestions()))
+                .scoringRules(json(sampleRequest().getScoringRules()))
                 .build();
 
         when(surveyRepository.findBySurveyIdAndDeletedAtIsNull(10)).thenReturn(Optional.of(approved));
@@ -212,6 +216,73 @@ class SurveyServiceImplTest {
         assertThat(response.getIsActiveVersion()).isTrue();
         verify(surveyRepository).deactivateOtherVersions("Khảo sát căng thẳng học đường", 10);
         verify(systemLogService).log(eq(adminUser), eq("SURVEY_ACTIVATE"), eq("Surveys"), eq(10), eq(LogResult.SUCCESS), anyString());
+    }
+
+    private String json(Object value) {
+        try {
+            return objectMapper.writeValueAsString(value);
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private String overlappingRulesJson() {
+        return json(ScoringRulesDto.builder()
+                .maxScore(3)
+                .thresholds(List.of(
+                        ScoreThresholdDto.builder().minScore(0).maxScore(2).level("Bình thường").description("Ổn").build(),
+                        ScoreThresholdDto.builder().minScore(2).maxScore(3).level("Căng thẳng").description("Cần hỗ trợ").build()
+                ))
+                .build());
+    }
+
+    @Test
+    void approveSurvey_storedOverlappingThresholds_throwsInvalidScoring() {
+        Survey legacy = Survey.builder()
+                .surveyId(10)
+                .isApproved(false)
+                .questions(json(sampleRequest().getQuestions()))
+                .scoringRules(overlappingRulesJson())
+                .build();
+
+        when(counselorRepository.findById(2)).thenReturn(Optional.of(counselorEntity));
+        when(surveyRepository.findBySurveyIdAndDeletedAtIsNull(10)).thenReturn(Optional.of(legacy));
+
+        assertThatThrownBy(() -> surveyService.approveSurvey(counselorUser, 10))
+                .isInstanceOf(AppException.class)
+                .extracting(ex -> ((AppException) ex).getErrorCode())
+                .isEqualTo(ErrorCode.SURVEY_INVALID_SCORING);
+        verify(surveyRepository, org.mockito.Mockito.never()).save(any(Survey.class));
+    }
+
+    @Test
+    void activateSurvey_storedOverlappingThresholds_throwsInvalidScoring() {
+        Survey legacy = Survey.builder()
+                .surveyId(8)
+                .title("Khảo sát căng thẳng học đường")
+                .isApproved(true)
+                .questions(json(sampleRequest().getQuestions()))
+                .scoringRules(overlappingRulesJson())
+                .build();
+
+        when(surveyRepository.findBySurveyIdAndDeletedAtIsNull(8)).thenReturn(Optional.of(legacy));
+
+        assertThatThrownBy(() -> surveyService.activateSurvey(adminUser, 8))
+                .isInstanceOf(AppException.class)
+                .extracting(ex -> ((AppException) ex).getErrorCode())
+                .isEqualTo(ErrorCode.SURVEY_INVALID_SCORING);
+        verify(surveyRepository, org.mockito.Mockito.never()).deactivateOtherVersions(anyString(), any());
+    }
+
+    @Test
+    void activateSurvey_missingScoringRules_throwsInvalidScoring() {
+        Survey noRules = Survey.builder().surveyId(10).isApproved(true).build();
+        when(surveyRepository.findBySurveyIdAndDeletedAtIsNull(10)).thenReturn(Optional.of(noRules));
+
+        assertThatThrownBy(() -> surveyService.activateSurvey(adminUser, 10))
+                .isInstanceOf(AppException.class)
+                .extracting(ex -> ((AppException) ex).getErrorCode())
+                .isEqualTo(ErrorCode.SURVEY_INVALID_SCORING);
     }
 
     @Test
