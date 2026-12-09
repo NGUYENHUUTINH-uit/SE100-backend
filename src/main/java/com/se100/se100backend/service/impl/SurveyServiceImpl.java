@@ -12,6 +12,7 @@ import com.se100.se100backend.exception.AppException;
 import com.se100.se100backend.exception.ErrorCode;
 import com.se100.se100backend.repository.CounselorRepository;
 import com.se100.se100backend.repository.StudentRepository;
+import com.se100.se100backend.repository.SupportProfileRepository;
 import com.se100.se100backend.repository.SurveyRepository;
 import com.se100.se100backend.repository.SurveyResultRepository;
 import com.se100.se100backend.service.SurveyService;
@@ -45,6 +46,7 @@ public class SurveyServiceImpl implements SurveyService {
     private final SurveyResultRepository surveyResultRepository;
     private final StudentRepository studentRepository;
     private final CounselorRepository counselorRepository;
+    private final SupportProfileRepository supportProfileRepository;
     private final SystemLogService systemLogService;
     private final ObjectMapper objectMapper;
 
@@ -52,12 +54,14 @@ public class SurveyServiceImpl implements SurveyService {
                              SurveyResultRepository surveyResultRepository,
                              StudentRepository studentRepository,
                              CounselorRepository counselorRepository,
+                             SupportProfileRepository supportProfileRepository,
                              SystemLogService systemLogService,
                              ObjectMapper objectMapper) {
         this.surveyRepository = surveyRepository;
         this.surveyResultRepository = surveyResultRepository;
         this.studentRepository = studentRepository;
         this.counselorRepository = counselorRepository;
+        this.supportProfileRepository = supportProfileRepository;
         this.systemLogService = systemLogService;
         this.objectMapper = objectMapper != null ? objectMapper : new ObjectMapper().findAndRegisterModules();
     }
@@ -379,7 +383,11 @@ public class SurveyServiceImpl implements SurveyService {
                 ? keyword.trim().toLowerCase(Locale.ROOT)
                 : null;
 
+        // Chỉ sinh viên có hồ sơ hỗ trợ được phân công cho chuyên viên này (B13)
+        Set<Integer> assignedStudentIds = supportProfileRepository.findStudentIdsByCounselorId(staffUser.getUserId());
+
         return surveyResultRepository.findAllActiveWithStudentAndSurveyOrderByCreatedAtDesc().stream()
+                .filter(r -> r.getStudent() != null && assignedStudentIds.contains(r.getStudent().getStudentId()))
                 .filter(r -> surveyId == null || (r.getSurvey() != null && surveyId.equals(r.getSurvey().getSurveyId())))
                 .filter(r -> status == null || r.getStatus() == status)
                 .filter(r -> matchesResultKeyword(r, normalizedKeyword))
@@ -411,6 +419,7 @@ public class SurveyServiceImpl implements SurveyService {
         if (staffUser.getRole() != UserRole.COUNSELOR) {
             throw new AppException(ErrorCode.UNAUTHORIZED);
         }
+        ensureAssignedCounselor(staffUser, studentId);
         return surveyResultRepository.findByStudent_StudentIdAndDeletedAtIsNullOrderByCreatedAtDesc(studentId).stream()
                 .map(this::toResultResponse)
                 .toList();
@@ -427,8 +436,19 @@ public class SurveyServiceImpl implements SurveyService {
         if (!ownStudent && user.getRole() != UserRole.COUNSELOR) {
             throw new AppException(ErrorCode.UNAUTHORIZED);
         }
+        if (!ownStudent) {
+            ensureAssignedCounselor(user, result.getStudent().getStudentId());
+        }
 
         return toResultResponse(result);
+    }
+
+    private void ensureAssignedCounselor(User counselorUser, Integer studentId) {
+        if (!supportProfileRepository.existsByStudentStudentIdAndAssignedCounselorCounselorId(studentId, counselorUser.getUserId())) {
+            systemLogService.log(counselorUser, "SURVEY_RESULT_VIEW", "Students", studentId, LogResult.DENIED,
+                    "Chuyên viên không được phân công hồ sơ của sinh viên");
+            throw new AppException(ErrorCode.SURVEY_RESULT_ACCESS_DENIED);
+        }
     }
 
     // =========================================================================

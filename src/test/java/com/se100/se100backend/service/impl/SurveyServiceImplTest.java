@@ -48,6 +48,9 @@ class SurveyServiceImplTest {
     private CounselorRepository counselorRepository;
 
     @Mock
+    private com.se100.se100backend.repository.SupportProfileRepository supportProfileRepository;
+
+    @Mock
     private SystemLogService systemLogService;
 
     private final ObjectMapper objectMapper = new ObjectMapper();
@@ -62,7 +65,7 @@ class SurveyServiceImplTest {
 
     @BeforeEach
     void setUp() {
-        surveyService = new SurveyServiceImpl(surveyRepository, surveyResultRepository, studentRepository, counselorRepository, systemLogService, objectMapper);
+        surveyService = new SurveyServiceImpl(surveyRepository, surveyResultRepository, studentRepository, counselorRepository, supportProfileRepository, systemLogService, objectMapper);
 
         adminUser = User.builder().userId(1).username("admin").role(UserRole.ADMIN).status(UserStatus.ACTIVE).build();
         counselorUser = User.builder().userId(2).username("counselor").role(UserRole.COUNSELOR).status(UserStatus.ACTIVE).build();
@@ -443,6 +446,7 @@ class SurveyServiceImplTest {
 
         when(surveyResultRepository.findByStudent_StudentIdAndDeletedAtIsNullOrderByCreatedAtDesc(3))
                 .thenReturn(List.of(result));
+        when(supportProfileRepository.existsByStudentStudentIdAndAssignedCounselorCounselorId(3, 2)).thenReturn(true);
 
         List<SurveyResultResponse> responses = surveyService.getStudentResultsForCounselor(counselorUser, 3);
 
@@ -505,6 +509,7 @@ class SurveyServiceImplTest {
 
         when(surveyResultRepository.findAllActiveWithStudentAndSurveyOrderByCreatedAtDesc())
                 .thenReturn(List.of(r1, r2));
+        when(supportProfileRepository.findStudentIdsByCounselorId(2)).thenReturn(java.util.Set.of(3, 4));
 
         assertThat(surveyService.listAllResultsForStaff(counselorUser, null, null, null)).hasSize(2);
         assertThat(surveyService.listAllResultsForStaff(counselorUser, 10, null, null))
@@ -519,6 +524,50 @@ class SurveyServiceImplTest {
         assertThat(surveyService.listAllResultsForStaff(counselorUser, null, null, "LÊ VĂN C"))
                 .extracting(SurveyResultResponse::getResultId)
                 .containsExactly(101);
+    }
+
+    @Test
+    void listAllResultsForStaff_onlyAssignedStudents() {
+        SurveyResult mine = SurveyResult.builder().resultId(201).student(studentEntity).survey(sampleApprovedSurvey()).build();
+        mine.setCreatedAt(LocalDateTime.now());
+        SurveyResult other = SurveyResult.builder().resultId(202)
+                .student(Student.builder().studentId(9).studentCode("22520009").fullName("Người khác").build())
+                .survey(sampleApprovedSurvey()).build();
+        other.setCreatedAt(LocalDateTime.now());
+        when(surveyResultRepository.findAllActiveWithStudentAndSurveyOrderByCreatedAtDesc()).thenReturn(List.of(mine, other));
+        when(supportProfileRepository.findStudentIdsByCounselorId(2)).thenReturn(java.util.Set.of(3));
+
+        assertThat(surveyService.listAllResultsForStaff(counselorUser, null, null, null))
+                .extracting(SurveyResultResponse::getResultId)
+                .containsExactly(201);
+    }
+
+    @Test
+    void getStudentResultsForCounselor_notAssigned_throwsAccessDenied() {
+        when(supportProfileRepository.existsByStudentStudentIdAndAssignedCounselorCounselorId(3, 2)).thenReturn(false);
+
+        assertThatThrownBy(() -> surveyService.getStudentResultsForCounselor(counselorUser, 3))
+                .isInstanceOf(AppException.class)
+                .extracting(ex -> ((AppException) ex).getErrorCode())
+                .isEqualTo(ErrorCode.SURVEY_RESULT_ACCESS_DENIED);
+        verify(surveyResultRepository, org.mockito.Mockito.never()).findByStudent_StudentIdAndDeletedAtIsNullOrderByCreatedAtDesc(any());
+        verify(systemLogService).log(eq(counselorUser), eq("SURVEY_RESULT_VIEW"), eq("Students"), eq(3), eq(LogResult.DENIED), anyString());
+    }
+
+    @Test
+    void getResultDetail_counselorAccessDependsOnAssignment() {
+        SurveyResult result = SurveyResult.builder().resultId(60).student(studentEntity).survey(sampleApprovedSurvey()).build();
+        result.setCreatedAt(LocalDateTime.now());
+        when(surveyResultRepository.findByResultIdAndDeletedAtIsNull(60)).thenReturn(Optional.of(result));
+
+        when(supportProfileRepository.existsByStudentStudentIdAndAssignedCounselorCounselorId(3, 2)).thenReturn(false);
+        assertThatThrownBy(() -> surveyService.getResultDetail(counselorUser, 60))
+                .isInstanceOf(AppException.class)
+                .extracting(ex -> ((AppException) ex).getErrorCode())
+                .isEqualTo(ErrorCode.SURVEY_RESULT_ACCESS_DENIED);
+
+        when(supportProfileRepository.existsByStudentStudentIdAndAssignedCounselorCounselorId(3, 2)).thenReturn(true);
+        assertThat(surveyService.getResultDetail(counselorUser, 60).getResultId()).isEqualTo(60);
     }
 
     @Test

@@ -9,6 +9,7 @@ import org.springframework.stereotype.Repository;
 
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 @Repository
 public interface SupportProfileRepository extends JpaRepository<SupportProfile, Integer> {
@@ -80,4 +81,9 @@ public interface SupportProfileRepository extends JpaRepository<SupportProfile, 
     }
 
     boolean existsByStudentStudentIdAndStatus(Integer studentId, ProfileStatus status);
+
+    boolean existsByStudentStudentIdAndAssignedCounselorCounselorId(Integer studentId, Integer counselorId);
+
+    @Query("SELECT DISTINCT p.student.studentId FROM SupportProfile p WHERE p.assignedCounselor.counselorId = :counselorId")
+    Set<Integer> findStudentIdsByCounselorId(@Param("counselorId") Integer counselorId);
 }
