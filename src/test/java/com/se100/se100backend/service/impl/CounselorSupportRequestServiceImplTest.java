@@ -56,6 +56,9 @@ class CounselorSupportRequestServiceImplTest {
     private SurveyResultRepository surveyResultRepository;
 
     @Mock
+    private com.se100.se100backend.repository.SupportProfileRepository supportProfileRepository;
+
+    @Mock
     private RequestActionRepository requestActionRepository;
 
     @Mock
@@ -76,6 +79,7 @@ class CounselorSupportRequestServiceImplTest {
         service = new CounselorSupportRequestServiceImpl(
                 supportRequestRepository,
                 counselorRepository,
+                supportProfileRepository,
                 surveyResultRepository,
                 requestActionRepository,
                 systemLogService,
@@ -351,6 +355,32 @@ class CounselorSupportRequestServiceImplTest {
                 eq(LogResult.SUCCESS),
                 any(String.class)
         );
+    }
+
+    @Test
+    void acknowledgeRequest_linksStudentsActiveProfileOnlyWhenOwnedByAcknowledger() {
+        when(counselorRepository.findById(10)).thenReturn(Optional.of(counselorA));
+        when(supportRequestRepository.saveAndFlush(any(SupportRequest.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(surveyResultRepository.findFirstByStudent_StudentIdAndDeletedAtIsNullOrderByCreatedAtDesc(101))
+                .thenReturn(Optional.empty());
+
+        com.se100.se100backend.entity.SupportProfile own = com.se100.se100backend.entity.SupportProfile.builder()
+                .profileId(70).student(student1).assignedCounselor(counselorA).build();
+        SupportRequest first = SupportRequest.builder().requestId(31).requestCode("YC-1").student(student1)
+                .source(RequestSource.NORMAL).status(RequestStatus.PENDING).build();
+        when(supportRequestRepository.findByIdForUpdate(31)).thenReturn(Optional.of(first));
+        when(supportProfileRepository.findFirstActiveByStudentId(101)).thenReturn(Optional.of(own));
+
+        assertThat(service.acknowledgeRequest(counselorUserA, 31).getProfileId()).isEqualTo(70);
+
+        com.se100.se100backend.entity.SupportProfile others = com.se100.se100backend.entity.SupportProfile.builder()
+                .profileId(71).student(student1).assignedCounselor(counselorB).build();
+        SupportRequest second = SupportRequest.builder().requestId(32).requestCode("YC-2").student(student1)
+                .source(RequestSource.NORMAL).status(RequestStatus.PENDING).build();
+        when(supportRequestRepository.findByIdForUpdate(32)).thenReturn(Optional.of(second));
+        when(supportProfileRepository.findFirstActiveByStudentId(101)).thenReturn(Optional.of(others));
+
+        assertThat(service.acknowledgeRequest(counselorUserA, 32).getProfileId()).isNull();
     }
 
     @Test

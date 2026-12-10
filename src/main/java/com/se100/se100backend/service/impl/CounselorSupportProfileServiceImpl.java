@@ -116,8 +116,19 @@ public class CounselorSupportProfileServiceImpl implements CounselorSupportProfi
         Student student = studentRepository.findById(request.getStudentId())
                 .orElseThrow(() -> new AppException(ErrorCode.STUDENT_NOT_FOUND));
 
-        if (supportProfileRepository.existsByStudentStudentIdAndStatus(student.getStudentId(), ProfileStatus.IN_PROGRESS)) {
-            throw new AppException(ErrorCode.STUDENT_PROFILE_ALREADY_EXISTS);
+        Optional<SupportProfile> active = supportProfileRepository.findFirstActiveByStudentId(student.getStudentId());
+        if (active.isPresent()) {
+            SupportProfile existing = active.get();
+            boolean mine = existing.getAssignedCounselor().getCounselorId().equals(counselor.getCounselorId());
+            if (!mine || request.getLinkRequestId() == null) {
+                throw new AppException(ErrorCode.STUDENT_PROFILE_ALREADY_EXISTS,
+                        "Sinh viên đã có hồ sơ hỗ trợ đang hoạt động do " + existing.getAssignedCounselor().getFullName() + " phụ trách");
+            }
+            // B2: sinh viên đã có hồ sơ của chính chuyên viên này -> gắn yêu cầu vào hồ sơ đó thay vì báo lỗi
+            linkRequest(request.getLinkRequestId(), student, existing);
+            systemLogService.log(counselorUser, ACTION_CREATE_PROFILE, TARGET_ENTITY, existing.getProfileId(), LogResult.SUCCESS,
+                    "Gắn yêu cầu " + request.getLinkRequestId() + " vào hồ sơ đang hoạt động của sinh viên " + student.getStudentCode());
+            return toDetailResponse(existing);
         }
 
         SupportProfile profile = SupportProfile.builder()
@@ -130,14 +141,8 @@ public class CounselorSupportProfileServiceImpl implements CounselorSupportProfi
 
         SupportProfile saved = supportProfileRepository.save(profile);
 
-        // Nếu có yêu cầu liên kết
         if (request.getLinkRequestId() != null) {
-            supportRequestRepository.findById(request.getLinkRequestId()).ifPresent(req -> {
-                if (req.getStudent().getStudentId().equals(student.getStudentId())) {
-                    req.setProfile(saved);
-                    supportRequestRepository.save(req);
-                }
-            });
+            linkRequest(request.getLinkRequestId(), student, saved);
         }
 
         systemLogService.log(
@@ -210,6 +215,15 @@ public class CounselorSupportProfileServiceImpl implements CounselorSupportProfi
     private Counselor requireCounselor(User counselorUser) {
         return counselorRepository.findById(counselorUser.getUserId())
                 .orElseThrow(() -> new AppException(ErrorCode.COUNSELOR_NOT_FOUND));
+    }
+
+    private void linkRequest(Integer requestId, Student student, SupportProfile profile) {
+        supportRequestRepository.findById(requestId).ifPresent(req -> {
+            if (req.getStudent().getStudentId().equals(student.getStudentId())) {
+                req.setProfile(profile);
+                supportRequestRepository.save(req);
+            }
+        });
     }
 
     private void validateOwnership(Counselor counselor, SupportProfile profile) {

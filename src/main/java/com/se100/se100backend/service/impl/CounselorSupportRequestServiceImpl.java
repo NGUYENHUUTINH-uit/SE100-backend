@@ -20,6 +20,7 @@ import com.se100.se100backend.exception.AppException;
 import com.se100.se100backend.exception.ErrorCode;
 import com.se100.se100backend.repository.CounselorRepository;
 import com.se100.se100backend.repository.RequestActionRepository;
+import com.se100.se100backend.repository.SupportProfileRepository;
 import com.se100.se100backend.repository.SupportRequestRepository;
 import com.se100.se100backend.repository.SurveyResultRepository;
 import com.se100.se100backend.service.CounselorSupportRequestService;
@@ -51,6 +52,7 @@ public class CounselorSupportRequestServiceImpl implements CounselorSupportReque
 
     private final SupportRequestRepository supportRequestRepository;
     private final CounselorRepository counselorRepository;
+    private final SupportProfileRepository supportProfileRepository;
     private final SurveyResultRepository surveyResultRepository;
     private final RequestActionRepository requestActionRepository;
     private final SystemLogService systemLogService;
@@ -167,6 +169,12 @@ public class CounselorSupportRequestServiceImpl implements CounselorSupportReque
         request.setStatus(RequestStatus.ACKNOWLEDGED);
         request.setAssignedTo(counselor);
         request.setAcknowledgedAt(LocalDateTime.now());
+        // B2: sinh viên đã có hồ sơ đang hoạt động do chính chuyên viên này phụ trách -> gắn yêu cầu vào luôn
+        if (request.getProfile() == null) {
+            supportProfileRepository.findFirstActiveByStudentId(request.getStudent().getStudentId())
+                    .filter(p -> p.getAssignedCounselor().getCounselorId().equals(counselor.getCounselorId()))
+                    .ifPresent(request::setProfile);
+        }
 
         SupportRequest saved = supportRequestRepository.saveAndFlush(request);
 

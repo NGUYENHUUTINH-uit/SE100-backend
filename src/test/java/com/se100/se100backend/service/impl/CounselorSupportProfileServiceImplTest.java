@@ -216,7 +216,7 @@ class CounselorSupportProfileServiceImplTest {
     void createProfile_alreadyActive_throwsConflict() {
         when(counselorRepository.findById(101)).thenReturn(Optional.of(counselor));
         when(studentRepository.findById(201)).thenReturn(Optional.of(student));
-        when(supportProfileRepository.existsByStudentStudentIdAndStatus(201, ProfileStatus.IN_PROGRESS)).thenReturn(true);
+        when(supportProfileRepository.findFirstActiveByStudentId(201)).thenReturn(Optional.of(profile));
 
         CreateSupportProfileRequest req = CreateSupportProfileRequest.builder().studentId(201).build();
 
@@ -227,10 +227,45 @@ class CounselorSupportProfileServiceImplTest {
     }
 
     @Test
+    void createProfile_ownActiveProfile_linksRequestInsteadOfFailing() {
+        when(counselorRepository.findById(101)).thenReturn(Optional.of(counselor));
+        when(studentRepository.findById(201)).thenReturn(Optional.of(student));
+        when(supportProfileRepository.findFirstActiveByStudentId(201)).thenReturn(Optional.of(profile));
+        SupportRequest req = SupportRequest.builder().requestId(1002).student(student)
+                .source(RequestSource.NORMAL).status(RequestStatus.ACKNOWLEDGED).build();
+        when(supportRequestRepository.findById(1002)).thenReturn(Optional.of(req));
+
+        CounselorProfileDetailResponse resp = service.createProfile(counselorUser,
+                CreateSupportProfileRequest.builder().studentId(201).linkRequestId(1002).build());
+
+        assertThat(resp.getProfileId()).isEqualTo(501);
+        assertThat(req.getProfile()).isEqualTo(profile);
+        verify(supportProfileRepository, org.mockito.Mockito.never()).save(any(SupportProfile.class));
+    }
+
+    @Test
+    void createProfile_activeProfileOfOtherCounselor_throwsConflictWithOwnerName() {
+        Counselor other = Counselor.builder().counselorId(102).fullName("ThS. Trần Văn B").build();
+        SupportProfile othersProfile = SupportProfile.builder().profileId(502).student(student)
+                .assignedCounselor(other).status(ProfileStatus.IN_PROGRESS).build();
+        when(counselorRepository.findById(101)).thenReturn(Optional.of(counselor));
+        when(studentRepository.findById(201)).thenReturn(Optional.of(student));
+        when(supportProfileRepository.findFirstActiveByStudentId(201)).thenReturn(Optional.of(othersProfile));
+
+        assertThatThrownBy(() -> service.createProfile(counselorUser,
+                CreateSupportProfileRequest.builder().studentId(201).linkRequestId(1002).build()))
+                .isInstanceOf(AppException.class)
+                .hasMessageContaining("ThS. Trần Văn B")
+                .extracting("errorCode")
+                .isEqualTo(ErrorCode.STUDENT_PROFILE_ALREADY_EXISTS);
+        verify(supportRequestRepository, org.mockito.Mockito.never()).findById(any());
+    }
+
+    @Test
     void createProfile_success_savesProfile() {
         when(counselorRepository.findById(101)).thenReturn(Optional.of(counselor));
         when(studentRepository.findById(201)).thenReturn(Optional.of(student));
-        when(supportProfileRepository.existsByStudentStudentIdAndStatus(201, ProfileStatus.IN_PROGRESS)).thenReturn(false);
+        when(supportProfileRepository.findFirstActiveByStudentId(201)).thenReturn(Optional.empty());
 
         SupportProfile created = SupportProfile.builder()
                 .profileId(601)
