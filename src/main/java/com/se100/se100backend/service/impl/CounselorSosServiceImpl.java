@@ -287,7 +287,7 @@ public class CounselorSosServiceImpl implements CounselorSosService {
                 .filter(id -> !id.equals(counselorUser.getUserId()))
                 .toList();
         return counselorRepository.findAllById(activeIds).stream()
-                .map(c -> new SosCounselorOption(c.getCounselorId(), c.getFullName()))
+                .map(c -> new SosCounselorOption(c.getCounselorId(), c.getFullName(), c.getSpecialization()))
                 .sorted(Comparator.comparing(SosCounselorOption::fullName))
                 .toList();
     }
