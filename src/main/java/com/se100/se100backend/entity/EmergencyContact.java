@@ -74,6 +74,14 @@ public class EmergencyContact extends BaseEntity {
     @Column(name = "\"AlertPermission\"", nullable = false)
     Boolean alertPermission = false;
 
+    /**
+     * Sinh viên chọn bật SOS ngay lúc mời (V20). Lời mời chưa xác minh thì chưa được nhận cảnh báo (FR-06),
+     * nên quyền chỉ được cấp khi người liên hệ nhập đúng mã mời.
+     */
+    @Builder.Default
+    @Column(name = "\"GrantAlertOnAccept\"", nullable = false)
+    Boolean grantAlertOnAccept = false;
+
     // ---------- Quan hệ ngược (One-to-Many) ----------
 
     @Builder.Default

@@ -27,4 +27,7 @@ public class CreateContactInvitationRequest {
     @Min(value = 1, message = "Thứ tự ưu tiên là 1 hoặc 2")
     @Max(value = 2, message = "Thứ tự ưu tiên là 1 hoặc 2")
     Integer priority;
+
+    /** Bật nhận cảnh báo SOS khi người liên hệ xác minh xong; bỏ trống = không bật (FR-08) */
+    Boolean allowSosAlert;
 }
