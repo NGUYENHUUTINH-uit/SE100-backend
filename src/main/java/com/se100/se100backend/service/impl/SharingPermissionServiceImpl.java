@@ -156,7 +156,7 @@ public class SharingPermissionServiceImpl implements SharingPermissionService {
                 .status(contact.isAccepted() ? InvitationStatus.ACCEPTED : InvitationStatus.PENDING)
                 .invitedAt(contact.getCreatedAt())
                 .isVerified(contact.getIsVerified())
-                .alertPermission(contact.getAlertPermission())
+                .alertPermission(contact.hasEffectiveAlertPermission())
                 .build();
     }
 }

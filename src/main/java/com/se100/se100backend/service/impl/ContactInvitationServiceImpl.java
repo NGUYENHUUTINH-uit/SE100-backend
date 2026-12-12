@@ -4,16 +4,19 @@ import com.se100.se100backend.dto.LinkedStudentResponse;
 import com.se100.se100backend.dto.contact.ContactInvitationResponse;
 import com.se100.se100backend.dto.contact.CreateContactInvitationRequest;
 import com.se100.se100backend.dto.contact.InvitationCodeResponse;
+import com.se100.se100backend.entity.ConsentHistory;
 import com.se100.se100backend.entity.ContactVerification;
 import com.se100.se100backend.entity.EmergencyContact;
 import com.se100.se100backend.entity.Student;
 import com.se100.se100backend.entity.User;
+import com.se100.se100backend.enums.ConsentAction;
 import com.se100.se100backend.enums.InvitationStatus;
 import com.se100.se100backend.enums.LogResult;
 import com.se100.se100backend.enums.UserRole;
 import com.se100.se100backend.enums.UserStatus;
 import com.se100.se100backend.exception.AppException;
 import com.se100.se100backend.exception.ErrorCode;
+import com.se100.se100backend.repository.ConsentHistoryRepository;
 import com.se100.se100backend.repository.ContactVerificationRepository;
 import com.se100.se100backend.repository.EmergencyContactRepository;
 import com.se100.se100backend.repository.StudentRepository;
@@ -49,6 +52,7 @@ public class ContactInvitationServiceImpl implements ContactInvitationService {
     private final ContactVerificationRepository verificationRepository;
     private final StudentRepository studentRepository;
     private final UserRepository userRepository;
+    private final ConsentHistoryRepository consentHistoryRepository;
     private final PasswordEncoder passwordEncoder;
     private final SystemLogService systemLogService;
     private final Duration invitationTtl;
@@ -59,6 +63,7 @@ public class ContactInvitationServiceImpl implements ContactInvitationService {
                                         ContactVerificationRepository verificationRepository,
                                         StudentRepository studentRepository,
                                         UserRepository userRepository,
+                                        ConsentHistoryRepository consentHistoryRepository,
                                         PasswordEncoder passwordEncoder,
                                         SystemLogService systemLogService,
                                         @Value("${app.contact-invitation.ttl-hours:72}") long ttlHours,
@@ -68,6 +73,7 @@ public class ContactInvitationServiceImpl implements ContactInvitationService {
         this.verificationRepository = verificationRepository;
         this.studentRepository = studentRepository;
         this.userRepository = userRepository;
+        this.consentHistoryRepository = consentHistoryRepository;
         this.passwordEncoder = passwordEncoder;
         this.systemLogService = systemLogService;
         this.invitationTtl = Duration.ofHours(ttlHours);
@@ -120,6 +126,8 @@ public class ContactInvitationServiceImpl implements ContactInvitationService {
                     .fullName(request.getFullName().trim())
                     .relationship(request.getRelationship())
                     .phoneNumber(phone)
+                    // Lưu lựa chọn SOS lúc mời; chỉ có hiệu lực khi người liên hệ xác minh (FR-06)
+                    .alertPermission(Boolean.TRUE.equals(request.getAllowSosAlert()))
                     .build());
         } catch (DataIntegrityViolationException ex) {
             // Hai lời mời gửi cùng lúc: partial unique index (V4) chặn trùng ưu tiên / số điện thoại
@@ -229,7 +237,18 @@ public class ContactInvitationServiceImpl implements ContactInvitationService {
     private void link(EmergencyContact invitation, User user) {
         invitation.setUser(user);
         invitation.setIsVerified(true);
-        // Chấp nhận lời mời KHÔNG bật quyền nhận cảnh báo: sinh viên cấp riêng (FR-08)
+        // Lúc mời sinh viên đã chọn "cho phép nhận SOS": tới giờ người liên hệ xác minh xong thì quyền
+        // mới có hiệu lực (FR-06), ghi lịch sử đồng ý tại thời điểm này. Không chọn thì vẫn tắt (FR-08)
+        if (Boolean.TRUE.equals(invitation.getAlertPermission())) {
+            Student student = invitation.getStudent();
+            consentHistoryRepository.save(ConsentHistory.builder()
+                    .contact(invitation)
+                    .student(student)
+                    .action(ConsentAction.GRANTED)
+                    // Người đồng ý là sinh viên (chọn lúc mời); Students dùng chung khóa với Users
+                    .actionBy(userRepository.getReferenceById(student.getStudentId()))
+                    .build());
+        }
     }
 
     private EmergencyContact findPendingInvitationOfStudent(User student, Integer contactId, LocalDateTime now) {
@@ -291,7 +310,8 @@ public class ContactInvitationServiceImpl implements ContactInvitationService {
                 .invitedAt(contact.getCreatedAt())
                 .expiresAt(status == InvitationStatus.ACCEPTED ? null : invitationExpiresAt(contact))
                 .isVerified(contact.getIsVerified())
-                .alertPermission(contact.getAlertPermission())
+                // Lời mời chưa xác minh thì chưa nhận cảnh báo: hiện quyền đang có hiệu lực
+                .alertPermission(contact.hasEffectiveAlertPermission())
                 .build();
     }
 }
