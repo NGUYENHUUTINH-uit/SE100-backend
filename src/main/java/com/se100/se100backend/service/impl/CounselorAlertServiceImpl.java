@@ -67,7 +67,7 @@ public class CounselorAlertServiceImpl implements CounselorAlertService {
                         .relationship(c.getRelationship())
                         .phoneNumber(c.getPhoneNumber())
                         .verified(Boolean.TRUE.equals(c.getIsVerified()))
-                        .alertPermission(c.hasEffectiveAlertPermission())
+                        .alertPermission(Boolean.TRUE.equals(c.getAlertPermission()))
                         .eligibleRecipient(Boolean.TRUE.equals(c.getIsVerified())
                                 && Boolean.TRUE.equals(c.getAlertPermission())
                                 && c.getUser() != null)
