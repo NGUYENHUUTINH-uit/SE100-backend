@@ -309,9 +309,9 @@ class ContactInvitationServiceImplTest {
 
         ArgumentCaptor<EmergencyContact> saved = ArgumentCaptor.forClass(EmergencyContact.class);
         verify(contactRepository).saveAndFlush(saved.capture());
-        assertThat(saved.getValue().getGrantAlertOnAccept()).isTrue();
-        // FR-06: chưa xác minh thì chưa được nhận cảnh báo
-        assertThat(saved.getValue().getAlertPermission()).isFalse();
+        // Lưu lựa chọn, nhưng FR-06: chưa xác minh thì quyền chưa có hiệu lực
+        assertThat(saved.getValue().getAlertPermission()).isTrue();
+        assertThat(saved.getValue().hasEffectiveAlertPermission()).isFalse();
         verifyNoInteractions(consentHistoryRepository);
     }
 
@@ -321,13 +321,13 @@ class ContactInvitationServiceImplTest {
 
         ArgumentCaptor<EmergencyContact> saved = ArgumentCaptor.forClass(EmergencyContact.class);
         verify(contactRepository).saveAndFlush(saved.capture());
-        assertThat(saved.getValue().getGrantAlertOnAccept()).isFalse();
+        assertThat(saved.getValue().getAlertPermission()).isFalse();
     }
 
     @Test
     void registerContact_grantsSosChosenAtInviteAndRecordsConsent() {
         EmergencyContact contact = invitation(5, PHONE, 1, LocalDateTime.now(), null);
-        contact.setGrantAlertOnAccept(true);
+        contact.setAlertPermission(true);
         when(verificationRepository.lockUsableCodes(eq(PHONE), any(), any())).thenReturn(List.of(usableCode(contact, "123456", 0)));
         when(userRepository.saveAndFlush(any())).thenAnswer(invocation -> invocation.getArgument(0));
         when(userRepository.getReferenceById(10)).thenReturn(studentUser);
@@ -335,7 +335,7 @@ class ContactInvitationServiceImplTest {
         service.registerContact(PHONE, "123456", "Secret123");
 
         assertThat(contact.getIsVerified()).isTrue();
-        assertThat(contact.getAlertPermission()).isTrue();
+        assertThat(contact.hasEffectiveAlertPermission()).isTrue();
         ArgumentCaptor<ConsentHistory> consent = ArgumentCaptor.forClass(ConsentHistory.class);
         verify(consentHistoryRepository).save(consent.capture());
         assertThat(consent.getValue().getContact()).isSameAs(contact);
@@ -348,7 +348,7 @@ class ContactInvitationServiceImplTest {
     void acceptInvitation_grantsSosChosenAtInvite() {
         User contactUser = User.builder().userId(30).username(PHONE).role(UserRole.CONTACT).status(UserStatus.ACTIVE).build();
         EmergencyContact contact = invitation(5, PHONE, 2, LocalDateTime.now(), null);
-        contact.setGrantAlertOnAccept(true);
+        contact.setAlertPermission(true);
         when(verificationRepository.lockUsableCodes(eq(PHONE), any(), any())).thenReturn(List.of(usableCode(contact, "123456", 0)));
         when(userRepository.getReferenceById(30)).thenReturn(contactUser);
         when(userRepository.getReferenceById(10)).thenReturn(studentUser);
@@ -356,7 +356,7 @@ class ContactInvitationServiceImplTest {
 
         service.acceptInvitation(contactUser, "123456");
 
-        assertThat(contact.getAlertPermission()).isTrue();
+        assertThat(contact.hasEffectiveAlertPermission()).isTrue();
         verify(consentHistoryRepository).save(any(ConsentHistory.class));
     }
 

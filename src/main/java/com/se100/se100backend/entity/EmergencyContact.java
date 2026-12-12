@@ -70,17 +70,13 @@ public class EmergencyContact extends BaseEntity {
     @Column(name = "\"IsVerified\"", nullable = false)
     Boolean isVerified = false;
 
+    /**
+     * Lựa chọn SOS của sinh viên. Với lời mời chưa xác minh đây chỉ là lựa chọn lúc mời: mọi chỗ gửi
+     * cảnh báo đều kiểm tra thêm IsVerified + UserID nên chưa xác minh thì chưa nhận được (FR-06).
+     */
     @Builder.Default
     @Column(name = "\"AlertPermission\"", nullable = false)
     Boolean alertPermission = false;
-
-    /**
-     * Sinh viên chọn bật SOS ngay lúc mời (V20). Lời mời chưa xác minh thì chưa được nhận cảnh báo (FR-06),
-     * nên quyền chỉ được cấp khi người liên hệ nhập đúng mã mời.
-     */
-    @Builder.Default
-    @Column(name = "\"GrantAlertOnAccept\"", nullable = false)
-    Boolean grantAlertOnAccept = false;
 
     // ---------- Quan hệ ngược (One-to-Many) ----------
 
@@ -95,5 +91,10 @@ public class EmergencyContact extends BaseEntity {
 
     public boolean isAccepted() {
         return user != null;
+    }
+
+    /** Quyền nhận cảnh báo đang có hiệu lực: đã xác minh và sinh viên cho phép */
+    public boolean hasEffectiveAlertPermission() {
+        return isAccepted() && Boolean.TRUE.equals(isVerified) && Boolean.TRUE.equals(alertPermission);
     }
 }

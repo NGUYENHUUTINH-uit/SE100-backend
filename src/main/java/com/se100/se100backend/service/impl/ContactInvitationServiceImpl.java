@@ -126,7 +126,8 @@ public class ContactInvitationServiceImpl implements ContactInvitationService {
                     .fullName(request.getFullName().trim())
                     .relationship(request.getRelationship())
                     .phoneNumber(phone)
-                    .grantAlertOnAccept(Boolean.TRUE.equals(request.getAllowSosAlert()))
+                    // Lưu lựa chọn SOS lúc mời; chỉ có hiệu lực khi người liên hệ xác minh (FR-06)
+                    .alertPermission(Boolean.TRUE.equals(request.getAllowSosAlert()))
                     .build());
         } catch (DataIntegrityViolationException ex) {
             // Hai lời mời gửi cùng lúc: partial unique index (V4) chặn trùng ưu tiên / số điện thoại
@@ -234,11 +235,9 @@ public class ContactInvitationServiceImpl implements ContactInvitationService {
     private void link(EmergencyContact invitation, User user) {
         invitation.setUser(user);
         invitation.setIsVerified(true);
-        // Mặc định chấp nhận lời mời KHÔNG bật quyền nhận cảnh báo (FR-08). Chỉ bật khi lúc mời
-        // sinh viên đã chọn "cho phép nhận SOS": giờ người liên hệ đã xác minh nên cấp quyền được (FR-06)
-        if (Boolean.TRUE.equals(invitation.getGrantAlertOnAccept())
-                && !Boolean.TRUE.equals(invitation.getAlertPermission())) {
-            invitation.setAlertPermission(true);
+        // Lúc mời sinh viên đã chọn "cho phép nhận SOS": tới giờ người liên hệ xác minh xong thì quyền
+        // mới có hiệu lực (FR-06), ghi lịch sử đồng ý tại thời điểm này. Không chọn thì vẫn tắt (FR-08)
+        if (Boolean.TRUE.equals(invitation.getAlertPermission())) {
             Student student = invitation.getStudent();
             consentHistoryRepository.save(ConsentHistory.builder()
                     .contact(invitation)
@@ -309,7 +308,8 @@ public class ContactInvitationServiceImpl implements ContactInvitationService {
                 .invitedAt(contact.getCreatedAt())
                 .expiresAt(status == InvitationStatus.ACCEPTED ? null : invitationExpiresAt(contact))
                 .isVerified(contact.getIsVerified())
-                .alertPermission(contact.getAlertPermission())
+                // Lời mời chưa xác minh thì chưa nhận cảnh báo: hiện quyền đang có hiệu lực
+                .alertPermission(contact.hasEffectiveAlertPermission())
                 .build();
     }
 }
