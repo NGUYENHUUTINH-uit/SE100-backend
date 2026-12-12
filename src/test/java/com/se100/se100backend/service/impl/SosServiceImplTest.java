@@ -63,6 +63,9 @@ class SosServiceImplTest {
         @Mock
         private com.se100.se100backend.repository.ServiceHourRepository serviceHourRepository;
 
+        @Mock
+        private com.se100.se100backend.repository.EmergencyAlertRepository emergencyAlertRepository;
+
         @InjectMocks
         private SosServiceImpl sosService;
 
@@ -292,6 +295,32 @@ class SosServiceImplTest {
                 assertEquals(123, response.getRequestId());
                 assertEquals(RequestStatus.ACKNOWLEDGED, response.getStatus());
                 assertEquals("Nguyễn Thị Mẹ", response.getPrimaryContactName());
+        }
+
+        @Test
+        void getActiveSosReportsPrimaryContactDeliveryStatus() {
+                when(studentRepository.findById(101)).thenReturn(Optional.of(student));
+                when(emergencyContactRepository.findActiveByStudentId(101)).thenReturn(List.of(primaryContact));
+                SupportRequest active = SupportRequest.builder()
+                                .requestId(125)
+                                .requestCode("SOS-20261210-FAILED")
+                                .status(RequestStatus.NEED_RECONTACT)
+                                .source(RequestSource.STUDENT_SOS)
+                                .student(student)
+                                .build();
+                when(supportRequestRepository.findTopByStudentAndSourceAndStatusInOrderByCreatedAtDesc(
+                                eq(student), eq(RequestSource.STUDENT_SOS), anyCollection()))
+                                .thenReturn(Optional.of(active));
+                com.se100.se100backend.entity.EmergencyAlert failed = com.se100.se100backend.entity.EmergencyAlert.builder()
+                                .contact(primaryContact)
+                                .deliveryStatus(com.se100.se100backend.enums.DeliveryStatus.FAILED)
+                                .build();
+                when(emergencyAlertRepository.findActiveContactAlertsWithUserByRequestId(125)).thenReturn(List.of(failed));
+
+                assertEquals("FAILED", sosService.getActiveSos(studentUser).getPrimaryContactDelivery());
+
+                when(emergencyAlertRepository.findActiveContactAlertsWithUserByRequestId(125)).thenReturn(List.of());
+                assertEquals(null, sosService.getActiveSos(studentUser).getPrimaryContactDelivery());
         }
 
         @Test

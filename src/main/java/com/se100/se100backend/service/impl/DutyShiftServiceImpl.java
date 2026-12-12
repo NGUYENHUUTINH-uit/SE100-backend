@@ -75,6 +75,13 @@ public class DutyShiftServiceImpl implements DutyShiftService {
         if (request.getPrimaryCounselorId().equals(request.getBackupCounselorId())) {
             throw new AppException(ErrorCode.SHIFT_INVALID, "Chuyên viên dự phòng phải khác chuyên viên trực chính");
         }
+        // B14: không cho tạo ca vào ngày đơn vị không phục vụ (vd. Chủ nhật)
+        List<ServiceHour> serviceHours = serviceHourRepository.findAllByOrderByDayOfWeekAsc();
+        int shiftDay = request.getShiftDate().getDayOfWeek().getValue();
+        if (serviceHours != null && !serviceHours.isEmpty()
+                && serviceHours.stream().noneMatch(h -> h.getDayOfWeek().equals(shiftDay))) {
+            throw new AppException(ErrorCode.SHIFT_INVALID, "Ngày trực không nằm trong ngày phục vụ đã cấu hình");
+        }
 
         Counselor primary = loadActiveCounselor(request.getPrimaryCounselorId(), "trực chính");
         Counselor backup = loadActiveCounselor(request.getBackupCounselorId(), "dự phòng");

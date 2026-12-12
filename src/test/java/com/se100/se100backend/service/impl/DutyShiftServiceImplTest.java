@@ -114,6 +114,28 @@ class DutyShiftServiceImplTest {
     }
 
     @Test
+    void upsertShift_rejectsDayWithoutServiceHours() {
+        // 13/12/2026 là Chủ nhật; cấu hình chỉ phục vụ Thứ 2
+        when(serviceHourRepository.findAllByOrderByDayOfWeekAsc()).thenReturn(List.of(
+                ServiceHour.builder().dayOfWeek(1).openTime(LocalTime.of(8, 0)).closeTime(LocalTime.of(17, 0)).build()
+        ));
+        UpsertDutyShiftRequest req = UpsertDutyShiftRequest.builder()
+                .shiftDate(LocalDate.of(2026, 12, 13))
+                .startTime(LocalTime.of(8, 0))
+                .endTime(LocalTime.of(12, 0))
+                .primaryCounselorId(11)
+                .backupCounselorId(12)
+                .build();
+
+        assertThatThrownBy(() -> service.upsertShift(admin, req))
+                .isInstanceOf(AppException.class)
+                .hasMessageContaining("ngày phục vụ")
+                .extracting(ex -> ((AppException) ex).getErrorCode())
+                .isEqualTo(ErrorCode.SHIFT_INVALID);
+        verify(dutyShiftRepository, org.mockito.Mockito.never()).saveAndFlush(any());
+    }
+
+    @Test
     void upsertShift_rejectsLockedCounselor() {
         backup.getUser().setStatus(UserStatus.LOCKED);
         UpsertDutyShiftRequest req = UpsertDutyShiftRequest.builder()

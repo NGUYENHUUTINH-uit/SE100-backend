@@ -204,6 +204,11 @@ public class ContactAlertServiceImpl implements ContactAlertService {
         return toDetail(saved, now);
     }
 
+    /** Số nội bộ ngắn (vd. 123) không gọi được từ máy người liên hệ ngoài trường; cần số đầy đủ >= 9 chữ số. */
+    static boolean isDialableFromOutside(String phone) {
+        return StringUtils.hasText(phone) && phone.replaceAll("\\D", "").length() >= 9;
+    }
+
     private EmergencyAlert findOwnedAlert(User contactUser, Integer alertId, String logAction) {
         EmergencyAlert alert = emergencyAlertRepository.findByIdWithDetails(alertId)
                 .orElseThrow(() -> new AppException(ErrorCode.REQUEST_NOT_FOUND, "Không tìm thấy cảnh báo khẩn cấp"));
@@ -339,7 +344,7 @@ public class ContactAlertServiceImpl implements ContactAlertService {
         if (isCounselorActive(assigned)) {
             counselorAssigned = true;
             counselorName = assigned.getFullName();
-            if (StringUtils.hasText(assigned.getInternalPhone())) {
+            if (isDialableFromOutside(assigned.getInternalPhone())) {
                 return new CallRouting(counselorName, assigned.getInternalPhone().trim(), PHONE_SOURCE_ASSIGNED_COUNSELOR, true);
             }
         }
@@ -350,7 +355,7 @@ public class ContactAlertServiceImpl implements ContactAlertService {
             if (counselorName == null) {
                 counselorName = primaryOnDuty.getFullName() + " (trực ca)";
             }
-            if (StringUtils.hasText(primaryOnDuty.getInternalPhone())) {
+            if (isDialableFromOutside(primaryOnDuty.getInternalPhone())) {
                 return new CallRouting(counselorName, primaryOnDuty.getInternalPhone().trim(), PHONE_SOURCE_ON_DUTY_PRIMARY, counselorAssigned);
             }
         }

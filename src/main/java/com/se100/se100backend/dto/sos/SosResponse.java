@@ -29,6 +29,8 @@ public class SosResponse {
     Boolean outOfHours;
     /** Đã có chuyên viên phụ trách; NEED_RECONTACT/OVERDUE vẫn có thể là chưa ai nhận nên app không suy từ status. */
     Boolean acknowledged;
+    /** Trạng thái giao cảnh báo tới người liên hệ chính (PENDING/DELIVERED/FAILED/CANCELLED); null nếu chưa gửi. */
+    String primaryContactDelivery;
 
     public static SosResponse from(SupportRequest request, String primaryContactName, String primaryContactPhone) {
         return from(request, primaryContactName, primaryContactPhone, false);
@@ -39,6 +41,16 @@ public class SosResponse {
             String primaryContactName,
             String primaryContactPhone,
             boolean contactResponded
+    ) {
+        return from(request, primaryContactName, primaryContactPhone, contactResponded, null);
+    }
+
+    public static SosResponse from(
+            SupportRequest request,
+            String primaryContactName,
+            String primaryContactPhone,
+            boolean contactResponded,
+            String primaryContactDelivery
     ) {
         return SosResponse.builder()
                 .requestId(request.getRequestId())
@@ -54,6 +66,7 @@ public class SosResponse {
                 .contactResponded(contactResponded)
                 .outOfHours(Boolean.TRUE.equals(request.getIsOutOfHours()))
                 .acknowledged(request.getAssignedTo() != null)
+                .primaryContactDelivery(primaryContactDelivery)
                 .build();
     }
 }

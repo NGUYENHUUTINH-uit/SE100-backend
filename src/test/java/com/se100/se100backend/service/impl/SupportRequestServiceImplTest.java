@@ -84,8 +84,8 @@ class SupportRequestServiceImplTest {
                 .description("Yêu cầu của sinh viên B")
                 .build();
 
-        when(supportRequestRepository.findAllByStudentOrderByCreatedAtDesc(studentA)).thenReturn(List.of(reqA));
-        when(supportRequestRepository.findAllByStudentOrderByCreatedAtDesc(studentB)).thenReturn(List.of(reqB));
+        when(supportRequestRepository.findAllByStudentAndDeletedAtIsNullOrderByCreatedAtDesc(studentA)).thenReturn(List.of(reqA));
+        when(supportRequestRepository.findAllByStudentAndDeletedAtIsNullOrderByCreatedAtDesc(studentB)).thenReturn(List.of(reqB));
 
         List<SupportRequestResponse> listA = supportRequestService.listMyRequests(studentUserA);
         List<SupportRequestResponse> listB = supportRequestService.listMyRequests(studentUserB);

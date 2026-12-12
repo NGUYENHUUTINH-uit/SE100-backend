@@ -235,7 +235,7 @@ class ContactAlertServiceImplTest {
         alert.setDeliveryStatus(DeliveryStatus.FAILED);
         alert.setExpiresAt(alert.getSentAt().plusMinutes(15));
         openSosRequest.setAssignedTo(Counselor.builder().counselorId(3).fullName("Phạm Quang Thịnh")
-                .internalPhone("123").build());
+                .internalPhone("0281234567").build());
         when(emergencyAlertRepository.findByIdWithDetails(501)).thenReturn(Optional.of(alert));
         when(sharingPermissionService.canReceiveAlerts(contact)).thenReturn(true);
 
@@ -244,9 +244,31 @@ class ContactAlertServiceImplTest {
         assertEquals(DeliveryStatus.DELIVERED, alert.getDeliveryStatus());
         assertNotNull(alert.getRecipientAck());
         assertTrue(alert.getExpiresAt().isAfter(alert.getSentAt()));
-        assertEquals("123", detail.getCounselorPhone());
+        assertEquals("0281234567", detail.getCounselorPhone());
         assertEquals("ASSIGNED_COUNSELOR", detail.getPhoneSource());
         verify(emergencyAlertRepository).save(alert);
+    }
+
+    @Test
+    void isDialableFromOutside_rejectsShortInternalExtensions() {
+        assertFalse(ContactAlertServiceImpl.isDialableFromOutside("123"));
+        assertFalse(ContactAlertServiceImpl.isDialableFromOutside("9101"));
+        assertFalse(ContactAlertServiceImpl.isDialableFromOutside(" "));
+        assertTrue(ContactAlertServiceImpl.isDialableFromOutside("0281234567"));
+        assertTrue(ContactAlertServiceImpl.isDialableFromOutside("+84 987 654 321"));
+    }
+
+    @Test
+    void getAlertDetail_assignedCounselorWithShortExtension_doesNotExposeIt() {
+        openSosRequest.setAssignedTo(Counselor.builder().counselorId(3).fullName("Phạm Quang Thịnh")
+                .internalPhone("123").build());
+        when(emergencyAlertRepository.findByIdWithDetails(501)).thenReturn(Optional.of(alert));
+        when(sharingPermissionService.canReceiveAlerts(contact)).thenReturn(true);
+
+        ContactAlertDetailResponse detail = service.getAlertDetail(contactUser, 501);
+
+        assertNotEquals("123", detail.getCounselorPhone());
+        assertNotEquals("ASSIGNED_COUNSELOR", detail.getPhoneSource());
     }
 
     @Test

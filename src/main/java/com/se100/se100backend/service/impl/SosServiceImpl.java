@@ -286,7 +286,17 @@ public class SosServiceImpl implements SosService {
         boolean contactResponded = emergencyAlertRepository != null
                 && emergencyAlertRepository.existsByRequestRequestIdAndCanHelpIsNotNullAndDeletedAtIsNull(request.getRequestId());
 
-        return SosResponse.from(request, contactName, contactPhone, contactResponded);
+        // App sinh viên chỉ được ghi "đã báo" khi cảnh báo tới liên hệ chính thật sự giao thành công
+        String primaryDelivery = null;
+        if (primaryContact != null && emergencyAlertRepository != null) {
+            primaryDelivery = emergencyAlertRepository.findActiveContactAlertsWithUserByRequestId(request.getRequestId()).stream()
+                    .filter(a -> a.getContact() != null && primaryContact.getContactId().equals(a.getContact().getContactId()))
+                    .map(a -> a.getDeliveryStatus() != null ? a.getDeliveryStatus().name() : null)
+                    .findFirst()
+                    .orElse(null);
+        }
+
+        return SosResponse.from(request, contactName, contactPhone, contactResponded, primaryDelivery);
     }
 
     private String generateSosRequestCode() {

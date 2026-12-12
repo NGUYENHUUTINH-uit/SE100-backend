@@ -21,7 +21,7 @@ import java.util.Optional;
 @Repository
 public interface SupportRequestRepository extends JpaRepository<SupportRequest, Integer> {
 
-    List<SupportRequest> findAllByStudentOrderByCreatedAtDesc(Student student);
+    List<SupportRequest> findAllByStudentAndDeletedAtIsNullOrderByCreatedAtDesc(Student student);
 
     boolean existsByRequestCode(String requestCode);
 

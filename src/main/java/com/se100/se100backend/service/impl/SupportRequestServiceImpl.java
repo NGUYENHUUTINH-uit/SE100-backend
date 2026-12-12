@@ -100,7 +100,7 @@ public class SupportRequestServiceImpl implements SupportRequestService {
         Student student = studentRepository.findById(studentUser.getUserId())
                 .orElseThrow(() -> new AppException(ErrorCode.USER_NOT_EXISTED));
 
-        return supportRequestRepository.findAllByStudentOrderByCreatedAtDesc(student)
+        return supportRequestRepository.findAllByStudentAndDeletedAtIsNullOrderByCreatedAtDesc(student)
                 .stream()
                 .map(SupportRequestResponse::from)
                 .toList();
