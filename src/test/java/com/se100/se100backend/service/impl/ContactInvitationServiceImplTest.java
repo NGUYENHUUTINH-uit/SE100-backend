@@ -3,19 +3,16 @@ package com.se100.se100backend.service.impl;
 import com.se100.se100backend.dto.contact.ContactInvitationResponse;
 import com.se100.se100backend.dto.contact.CreateContactInvitationRequest;
 import com.se100.se100backend.dto.contact.InvitationCodeResponse;
-import com.se100.se100backend.entity.ConsentHistory;
 import com.se100.se100backend.entity.ContactVerification;
 import com.se100.se100backend.entity.EmergencyContact;
 import com.se100.se100backend.entity.Student;
 import com.se100.se100backend.entity.User;
-import com.se100.se100backend.enums.ConsentAction;
 import com.se100.se100backend.enums.InvitationStatus;
 import com.se100.se100backend.enums.LogResult;
 import com.se100.se100backend.enums.UserRole;
 import com.se100.se100backend.enums.UserStatus;
 import com.se100.se100backend.exception.AppException;
 import com.se100.se100backend.exception.ErrorCode;
-import com.se100.se100backend.repository.ConsentHistoryRepository;
 import com.se100.se100backend.repository.ContactVerificationRepository;
 import com.se100.se100backend.repository.EmergencyContactRepository;
 import com.se100.se100backend.repository.StudentRepository;
@@ -50,7 +47,6 @@ class ContactInvitationServiceImplTest {
     private ContactVerificationRepository verificationRepository;
     private StudentRepository studentRepository;
     private UserRepository userRepository;
-    private ConsentHistoryRepository consentHistoryRepository;
     private SystemLogService systemLogService;
     private ContactInvitationServiceImpl service;
 
@@ -64,10 +60,9 @@ class ContactInvitationServiceImplTest {
         verificationRepository = mock(ContactVerificationRepository.class);
         studentRepository = mock(StudentRepository.class);
         userRepository = mock(UserRepository.class);
-        consentHistoryRepository = mock(ConsentHistoryRepository.class);
         systemLogService = mock(SystemLogService.class);
         service = new ContactInvitationServiceImpl(contactRepository, verificationRepository, studentRepository,
-                userRepository, consentHistoryRepository, passwordEncoder, systemLogService, 72, 15, 5);
+                userRepository, passwordEncoder, systemLogService, 72, 15, 5);
 
         when(studentRepository.findById(10)).thenReturn(Optional.of(student));
         when(contactRepository.findActiveByStudentId(10)).thenReturn(List.of());
@@ -304,79 +299,5 @@ class ContactInvitationServiceImplTest {
         inOrder.verify(contactRepository).saveAndFlush(contact);
         inOrder.verify(systemLogService).log(contactUser, ContactInvitationServiceImpl.ACTION_ACCEPT, "Emergency_Contacts", 5,
                 LogResult.SUCCESS, null);
-    }
-
-    // ------------------------------------------------------------------ Bật SOS ngay lúc mời (lỗi #1)
-
-    @Test
-    void invite_storesSosChoiceButDoesNotGrantBeforeVerification() {
-        CreateContactInvitationRequest withSos = request("0912345678", 1);
-        withSos.setAllowSosAlert(true);
-
-        service.invite(studentUser, withSos);
-
-        ArgumentCaptor<EmergencyContact> saved = ArgumentCaptor.forClass(EmergencyContact.class);
-        verify(contactRepository).saveAndFlush(saved.capture());
-        // Lưu lựa chọn, nhưng FR-06: chưa xác minh thì quyền chưa có hiệu lực
-        assertThat(saved.getValue().getAlertPermission()).isTrue();
-        assertThat(saved.getValue().hasEffectiveAlertPermission()).isFalse();
-        verifyNoInteractions(consentHistoryRepository);
-    }
-
-    @Test
-    void invite_withoutSosChoiceDefaultsToOff() {
-        service.invite(studentUser, request("0912345678", 1));
-
-        ArgumentCaptor<EmergencyContact> saved = ArgumentCaptor.forClass(EmergencyContact.class);
-        verify(contactRepository).saveAndFlush(saved.capture());
-        assertThat(saved.getValue().getAlertPermission()).isFalse();
-    }
-
-    @Test
-    void registerContact_grantsSosChosenAtInviteAndRecordsConsent() {
-        EmergencyContact contact = invitation(5, PHONE, 1, LocalDateTime.now(), null);
-        contact.setAlertPermission(true);
-        when(verificationRepository.lockUsableCodes(eq(PHONE), any(), any())).thenReturn(List.of(usableCode(contact, "123456", 0)));
-        when(userRepository.saveAndFlush(any())).thenAnswer(invocation -> invocation.getArgument(0));
-        when(userRepository.getReferenceById(10)).thenReturn(studentUser);
-
-        service.registerContact(PHONE, "123456", "Secret123");
-
-        assertThat(contact.getIsVerified()).isTrue();
-        assertThat(contact.hasEffectiveAlertPermission()).isTrue();
-        ArgumentCaptor<ConsentHistory> consent = ArgumentCaptor.forClass(ConsentHistory.class);
-        verify(consentHistoryRepository).save(consent.capture());
-        assertThat(consent.getValue().getContact()).isSameAs(contact);
-        assertThat(consent.getValue().getStudent()).isSameAs(student);
-        assertThat(consent.getValue().getAction()).isEqualTo(ConsentAction.GRANTED);
-        assertThat(consent.getValue().getActionBy()).isSameAs(studentUser);
-    }
-
-    @Test
-    void acceptInvitation_grantsSosChosenAtInvite() {
-        User contactUser = User.builder().userId(30).username(PHONE).role(UserRole.CONTACT).status(UserStatus.ACTIVE).build();
-        EmergencyContact contact = invitation(5, PHONE, 2, LocalDateTime.now(), null);
-        contact.setAlertPermission(true);
-        when(verificationRepository.lockUsableCodes(eq(PHONE), any(), any())).thenReturn(List.of(usableCode(contact, "123456", 0)));
-        when(userRepository.getReferenceById(30)).thenReturn(contactUser);
-        when(userRepository.getReferenceById(10)).thenReturn(studentUser);
-        when(contactRepository.findActiveByUserId(30)).thenReturn(List.of(contact));
-
-        service.acceptInvitation(contactUser, "123456");
-
-        assertThat(contact.hasEffectiveAlertPermission()).isTrue();
-        verify(consentHistoryRepository).save(any(ConsentHistory.class));
-    }
-
-    @Test
-    void registerContact_withoutSosChoiceKeepsPermissionOffAndNoConsentRecord() {
-        EmergencyContact contact = invitation(5, PHONE, 1, LocalDateTime.now(), null);
-        when(verificationRepository.lockUsableCodes(eq(PHONE), any(), any())).thenReturn(List.of(usableCode(contact, "123456", 0)));
-        when(userRepository.saveAndFlush(any())).thenAnswer(invocation -> invocation.getArgument(0));
-
-        service.registerContact(PHONE, "123456", "Secret123");
-
-        assertThat(contact.getAlertPermission()).isFalse();
-        verifyNoInteractions(consentHistoryRepository);
     }
 }
