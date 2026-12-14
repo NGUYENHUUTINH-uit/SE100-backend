@@ -114,7 +114,8 @@ class CounselorSosServiceImplTest {
     void listHidesClosedButKeepsFalseSosUntilClosed() {
         SupportRequest closed = SupportRequest.builder().requestId(6).status(RequestStatus.CLOSED).student(sos.getStudent()).build();
         SupportRequest falseSos = SupportRequest.builder().requestId(7).status(RequestStatus.PENDING).isFalseSos(true).student(sos.getStudent()).build();
-        when(supportRequestRepository.findAllActiveBySourceWithDetails(RequestSource.STUDENT_SOS)).thenReturn(List.of(sos, closed, falseSos));
+        when(supportRequestRepository.findAllActiveBySourcesWithDetails(CounselorSosServiceImpl.EMERGENCY_SOURCES))
+                .thenReturn(List.of(sos, closed, falseSos));
 
         assertThat(service.listActive(me)).extracting(CounselorSosResponse::getRequestId).containsExactly(5, 7);
     }
@@ -122,7 +123,8 @@ class CounselorSosServiceImplTest {
     @Test
     void queueReportsStudentCallWithoutLoadingHistory() {
         SupportRequest other = SupportRequest.builder().requestId(8).status(RequestStatus.ACKNOWLEDGED).student(sos.getStudent()).build();
-        when(supportRequestRepository.findAllActiveBySourceWithDetails(RequestSource.STUDENT_SOS)).thenReturn(List.of(sos, other));
+        when(supportRequestRepository.findAllActiveBySourcesWithDetails(CounselorSosServiceImpl.EMERGENCY_SOURCES))
+                .thenReturn(List.of(sos, other));
         when(callLogRepository.findRequestIdsWithTarget(anyCollection(), eq(CallTarget.STUDENT))).thenReturn(List.of(5));
 
         assertThat(service.listActive(me))
@@ -274,7 +276,8 @@ class CounselorSosServiceImplTest {
                 && "FALSE_SOS".equals(ev.getUpdateKind())));
 
         // 4. listQueue tổng hợp bulk alertSummary + hasMisclickNote + myActiveSosCount
-        when(supportRequestRepository.findAllActiveBySourceWithDetails(RequestSource.STUDENT_SOS)).thenReturn(List.of(sos));
+        when(supportRequestRepository.findAllActiveBySourcesWithDetails(CounselorSosServiceImpl.EMERGENCY_SOURCES))
+                .thenReturn(List.of(sos));
         when(alertRepo.findAlertSummariesByRequestIds(List.of(5))).thenReturn(List.<Object[]>of(
                 new Object[]{5, DeliveryStatus.DELIVERED, LocalDateTime.now(), Boolean.TRUE, Boolean.FALSE},
                 new Object[]{5, DeliveryStatus.FAILED, null, null, Boolean.FALSE}
@@ -290,5 +293,41 @@ class CounselorSosServiceImplTest {
             assertThat(item.getAlertSummary().failed()).isEqualTo(1);
             assertThat(item.getAlertSummary().canHelp()).isEqualTo(1);
         });
+    }
+
+    @Test
+    void counselorInitiatedEventAppearsInQueueMarksNoFalseSosAndClosesWithoutCallLog() {
+        SupportRequest manual = SupportRequest.builder()
+                .requestId(90)
+                .requestCode("CB-20261215-TEST01")
+                .source(RequestSource.COUNSELOR_INITIATED)
+                .status(RequestStatus.ACKNOWLEDGED)
+                .description("Cần báo người thân gấp")
+                .student(sos.getStudent())
+                .assignedTo(meCounselor)
+                .acknowledgedAt(LocalDateTime.now())
+                .build();
+
+        when(supportRequestRepository.findAllActiveBySourcesWithDetails(CounselorSosServiceImpl.EMERGENCY_SOURCES))
+                .thenReturn(List.of(manual));
+        when(supportRequestRepository.findActiveByIdAndSourcesWithDetails(90, CounselorSosServiceImpl.EMERGENCY_SOURCES))
+                .thenReturn(Optional.of(manual));
+        when(supportRequestRepository.findByIdForUpdate(90)).thenReturn(Optional.of(manual));
+        when(supportRequestRepository.saveAndFlush(any(SupportRequest.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        assertThat(service.listActive(me)).singleElement().satisfies(item -> {
+            assertThat(item.getSource()).isEqualTo(RequestSource.COUNSELOR_INITIATED);
+            assertThat(item.getDescription()).isEqualTo("Cần báo người thân gấp");
+        });
+
+        CounselorSosResponse detail = service.getDetail(me, 90);
+        assertThat(detail.getSource()).isEqualTo(RequestSource.COUNSELOR_INITIATED);
+        assertThat(detail.getDescription()).isEqualTo("Cần báo người thân gấp");
+
+        assertCode(() -> service.markFalseSos(me, 90, new SosFalseRequest("không hợp lệ")), ErrorCode.INVALID_REQUEST);
+
+        CounselorSosResponse closed = service.close(me, 90, new SosCloseRequest("Đã phối hợp xong với gia đình"));
+        assertThat(closed.getStatus()).isEqualTo(RequestStatus.CLOSED);
+        verify(callLogRepository, never()).existsByRequestRequestIdAndTargetType(90, CallTarget.STUDENT);
     }
 }

@@ -30,5 +30,7 @@ public interface RequestUpdateRepository extends JpaRepository<RequestUpdate, In
             GROUP BY u.request.requestId
             """)
     List<Object[]> countByRequestIds(@Param("requestIds") Collection<Integer> requestIds);
+
+    boolean existsByRequestRequestIdAndContentContaining(Integer requestId, String content);
 }
 
