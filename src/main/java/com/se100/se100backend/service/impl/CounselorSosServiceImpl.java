@@ -25,6 +25,7 @@ public class CounselorSosServiceImpl implements CounselorSosService {
     static final String LOG_ACTION_ACKNOWLEDGE = "ACKNOWLEDGE_SOS";
     static final int DEFAULT_BACKUP_MINUTES = 3;
     static final int DEFAULT_OVERDUE_MINUTES = 8;
+    static final List<RequestSource> EMERGENCY_SOURCES = List.of(RequestSource.STUDENT_SOS, RequestSource.COUNSELOR_INITIATED);
     private static final String MISCLICK_CONTENT_PATTERN = "%BÁO BẤM NHẦM%";
 
     private final SupportRequestRepository supportRequestRepository;
@@ -99,7 +100,7 @@ public class CounselorSosServiceImpl implements CounselorSosService {
     public List<CounselorSosResponse> listQueue(User counselor, boolean includeClosed) {
         Minutes minutes = minutes();
         LocalDateTime closedSince = LocalDateTime.now(effectiveClock()).minusHours(24);
-        List<SupportRequest> filtered = supportRequestRepository.findAllActiveBySourceWithDetails(RequestSource.STUDENT_SOS).stream()
+        List<SupportRequest> filtered = supportRequestRepository.findAllActiveBySourcesWithDetails(EMERGENCY_SOURCES).stream()
                 .filter(r -> r.getStatus() != RequestStatus.CLOSED
                         || (includeClosed && r.getDeletedAt() == null
                             && (r.getClosedAt() == null || !r.getClosedAt().isBefore(closedSince))))
@@ -116,7 +117,7 @@ public class CounselorSosServiceImpl implements CounselorSosService {
     @Override
     @Transactional
     public CounselorSosResponse getDetail(User counselor, Integer requestId, boolean audit) {
-        SupportRequest request = supportRequestRepository.findActiveByIdAndSourceWithDetails(requestId, RequestSource.STUDENT_SOS)
+        SupportRequest request = supportRequestRepository.findActiveByIdAndSourcesWithDetails(requestId, EMERGENCY_SOURCES)
                 .orElseThrow(() -> new AppException(ErrorCode.REQUEST_NOT_FOUND));
         if (audit && counselor != null) {
             systemLogService.log(counselor, "VIEW_SOS_DETAIL", "SupportRequest", requestId, LogResult.SUCCESS,
@@ -132,7 +133,7 @@ public class CounselorSosServiceImpl implements CounselorSosService {
                 .orElseThrow(() -> new AppException(ErrorCode.COUNSELOR_NOT_FOUND));
         // Khóa dòng: hai chuyên viên bấm cùng lúc thì người sau chờ, rồi thấy sự kiện đã có người nhận
         SupportRequest request = supportRequestRepository.findByIdForUpdate(requestId)
-                .filter(r -> r.getSource() == RequestSource.STUDENT_SOS)
+                .filter(r -> EMERGENCY_SOURCES.contains(r.getSource()))
                 .orElseThrow(() -> new AppException(ErrorCode.REQUEST_NOT_FOUND));
 
         if (request.getStatus() == RequestStatus.CLOSED) {
@@ -231,6 +232,11 @@ public class CounselorSosServiceImpl implements CounselorSosService {
     public CounselorSosResponse markFalseSos(User counselorUser, Integer requestId, SosFalseRequest body) {
         Owned o = lockOwned(counselorUser, requestId, "MARK_FALSE_SOS");
         SupportRequest r = o.request();
+        if (r.getSource() != RequestSource.STUDENT_SOS) {
+            String msg = "Chỉ có thể đánh dấu bấm nhầm cho sự kiện SOS do sinh viên gửi";
+            deny(counselorUser, "MARK_FALSE_SOS", requestId, msg);
+            throw new AppException(ErrorCode.INVALID_REQUEST, msg);
+        }
         if (Boolean.TRUE.equals(r.getIsFalseSos())) {
             throw new AppException(ErrorCode.SOS_ALREADY_MARKED_FALSE);
         }
@@ -257,7 +263,8 @@ public class CounselorSosServiceImpl implements CounselorSosService {
     @Transactional
     public CounselorSosResponse close(User counselorUser, Integer requestId, SosCloseRequest body) {
         Owned o = lockOwned(counselorUser, requestId, "CLOSE_SOS");
-        if (!callLogRepository.existsByRequestRequestIdAndTargetType(requestId, CallTarget.STUDENT)) {
+        if (o.request().getSource() == RequestSource.STUDENT_SOS
+                && !callLogRepository.existsByRequestRequestIdAndTargetType(requestId, CallTarget.STUDENT)) {
             deny(counselorUser, "CLOSE_SOS", requestId, ErrorCode.CANNOT_CLOSE_WITHOUT_CALL_LOG.getMessage());
             throw new AppException(ErrorCode.CANNOT_CLOSE_WITHOUT_CALL_LOG);
         }
@@ -380,7 +387,7 @@ public class CounselorSosServiceImpl implements CounselorSosService {
         Counselor counselor = counselorRepository.findById(counselorUser.getUserId())
                 .orElseThrow(() -> new AppException(ErrorCode.COUNSELOR_NOT_FOUND));
         SupportRequest request = supportRequestRepository.findByIdForUpdate(requestId)
-                .filter(r -> r.getSource() == RequestSource.STUDENT_SOS)
+                .filter(r -> EMERGENCY_SOURCES.contains(r.getSource()))
                 .orElseThrow(() -> new AppException(ErrorCode.REQUEST_NOT_FOUND));
         if (request.getStatus() == RequestStatus.CLOSED) {
             deny(counselorUser, logAction, requestId, ErrorCode.EVENT_ALREADY_CLOSED.getMessage());
@@ -450,7 +457,9 @@ public class CounselorSosServiceImpl implements CounselorSosService {
         return CounselorSosResponse.builder()
                 .requestId(r.getRequestId())
                 .requestCode(r.getRequestCode())
+                .source(r.getSource())
                 .status(r.getStatus())
+                .description(r.getSource() == RequestSource.COUNSELOR_INITIATED ? r.getDescription() : null)
                 .studentId(r.getStudent().getStudentId())
                 .studentCode(r.getStudent().getStudentCode())
                 .studentName(r.getStudent().getFullName())

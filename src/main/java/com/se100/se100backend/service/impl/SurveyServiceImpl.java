@@ -1,6 +1,7 @@
 package com.se100.se100backend.service.impl;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
+
+import com.se100.se100backend.config.TimeConfig;import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.se100.se100backend.dto.survey.*;
@@ -134,7 +135,7 @@ public class SurveyServiceImpl implements SurveyService {
 
         survey.setIsApproved(true);
         survey.setApprovedBy(counselor);
-        survey.setApprovedAt(LocalDateTime.now());
+        survey.setApprovedAt(LocalDateTime.now(TimeConfig.DEFAULT_ZONE));
 
         Survey updated = surveyRepository.save(survey);
         systemLogService.log(user, ACTION_APPROVE, TARGET_ENTITY, updated.getSurveyId(), LogResult.SUCCESS,

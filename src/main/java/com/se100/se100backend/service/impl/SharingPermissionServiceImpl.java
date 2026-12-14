@@ -1,6 +1,7 @@
 package com.se100.se100backend.service.impl;
 
-import com.se100.se100backend.dto.contact.ConsentHistoryResponse;
+
+import com.se100.se100backend.config.TimeConfig;import com.se100.se100backend.dto.contact.ConsentHistoryResponse;
 import com.se100.se100backend.dto.contact.ContactInvitationResponse;
 import com.se100.se100backend.entity.ConsentHistory;
 import com.se100.se100backend.entity.EmergencyContact;
@@ -58,7 +59,7 @@ public class SharingPermissionServiceImpl implements SharingPermissionService {
             return toResponse(contact);
         }
 
-        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime now = LocalDateTime.now(TimeConfig.DEFAULT_ZONE);
         contact.setAlertPermission(enabled);
 
         Student student = studentRepository.getReferenceById(studentUser.getUserId());
@@ -91,7 +92,7 @@ public class SharingPermissionServiceImpl implements SharingPermissionService {
             return;
         }
 
-        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime now = LocalDateTime.now(TimeConfig.DEFAULT_ZONE);
         String note = null;
         if (Boolean.TRUE.equals(contact.getAlertPermission())) {
             // Xóa người liên hệ = thu hồi luôn quyền nhận cảnh báo (FR-09), giữ dấu vết trong Consent_History

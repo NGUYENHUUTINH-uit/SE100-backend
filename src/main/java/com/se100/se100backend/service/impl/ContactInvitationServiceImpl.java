@@ -1,6 +1,7 @@
 package com.se100.se100backend.service.impl;
 
-import com.se100.se100backend.dto.LinkedStudentResponse;
+
+import com.se100.se100backend.config.TimeConfig;import com.se100.se100backend.dto.LinkedStudentResponse;
 import com.se100.se100backend.dto.contact.ContactInvitationResponse;
 import com.se100.se100backend.dto.contact.CreateContactInvitationRequest;
 import com.se100.se100backend.dto.contact.InvitationCodeResponse;
@@ -80,7 +81,7 @@ public class ContactInvitationServiceImpl implements ContactInvitationService {
     @Override
     @Transactional(readOnly = true)
     public List<ContactInvitationResponse> listForStudent(User student) {
-        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime now = LocalDateTime.now(TimeConfig.DEFAULT_ZONE);
         return contactRepository.findActiveByStudentId(student.getUserId()).stream()
                 .map(contact -> toResponse(contact, now))
                 .toList();
@@ -97,7 +98,7 @@ public class ContactInvitationServiceImpl implements ContactInvitationService {
             throw new AppException(ErrorCode.CONTACT_SELF_INVITE);
         }
 
-        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime now = LocalDateTime.now(TimeConfig.DEFAULT_ZONE);
         contactRepository.softDeleteExpiredInvitations(student.getStudentId(), now.minus(invitationTtl), now);
 
         List<EmergencyContact> current = contactRepository.findActiveByStudentId(student.getStudentId());
@@ -134,7 +135,7 @@ public class ContactInvitationServiceImpl implements ContactInvitationService {
     @Override
     @Transactional
     public InvitationCodeResponse regenerateCode(User student, Integer contactId) {
-        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime now = LocalDateTime.now(TimeConfig.DEFAULT_ZONE);
         EmergencyContact contact = findPendingInvitationOfStudent(student, contactId, now);
         InvitationCodeResponse response = issueCode(contact, now);
         systemLogService.log(student, ACTION_NEW_CODE, TARGET, contactId, LogResult.SUCCESS, null);
@@ -144,7 +145,7 @@ public class ContactInvitationServiceImpl implements ContactInvitationService {
     @Override
     @Transactional
     public void revoke(User student, Integer contactId) {
-        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime now = LocalDateTime.now(TimeConfig.DEFAULT_ZONE);
         EmergencyContact contact = findPendingInvitationOfStudent(student, contactId, now);
         contact.setDeletedAt(now);
         verificationRepository.expireActiveCodes(contactId, now);
@@ -203,7 +204,7 @@ public class ContactInvitationServiceImpl implements ContactInvitationService {
      * cho số này (chống dò mã), đủ ngưỡng thì hủy mã. Mọi trường hợp thất bại trả cùng một lỗi.
      */
     private EmergencyContact redeem(String phoneNumber, String code) {
-        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime now = LocalDateTime.now(TimeConfig.DEFAULT_ZONE);
         List<ContactVerification> usable = verificationRepository.lockUsableCodes(phoneNumber, now, now.minus(invitationTtl));
 
         for (ContactVerification verification : usable) {

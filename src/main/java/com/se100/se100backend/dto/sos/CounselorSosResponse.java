@@ -1,5 +1,6 @@
 package com.se100.se100backend.dto.sos;
 
+import com.se100.se100backend.enums.RequestSource;
 import com.se100.se100backend.enums.RequestStatus;
 import lombok.*;
 import lombok.experimental.FieldDefaults;
@@ -23,7 +24,9 @@ public class CounselorSosResponse {
 
     Integer requestId;
     String requestCode;
+    RequestSource source;
     RequestStatus status;
+    String description;
     Integer studentId;
     String studentCode;
     String studentName;

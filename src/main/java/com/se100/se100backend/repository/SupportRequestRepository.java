@@ -63,6 +63,28 @@ public interface SupportRequestRepository extends JpaRepository<SupportRequest, 
             @Param("source") RequestSource source
     );
 
+    @Query("""
+            SELECT r FROM SupportRequest r
+            JOIN FETCH r.student s
+            LEFT JOIN FETCH r.assignedTo c
+            LEFT JOIN FETCH r.profile p
+            WHERE r.source IN :sources AND r.deletedAt IS NULL
+            ORDER BY r.createdAt DESC
+            """)
+    List<SupportRequest> findAllActiveBySourcesWithDetails(@Param("sources") Collection<RequestSource> sources);
+
+    @Query("""
+            SELECT r FROM SupportRequest r
+            JOIN FETCH r.student s
+            LEFT JOIN FETCH r.assignedTo c
+            LEFT JOIN FETCH r.profile p
+            WHERE r.requestId = :requestId AND r.source IN :sources AND r.deletedAt IS NULL
+            """)
+    Optional<SupportRequest> findActiveByIdAndSourcesWithDetails(
+            @Param("requestId") Integer requestId,
+            @Param("sources") Collection<RequestSource> sources
+    );
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT r FROM SupportRequest r WHERE r.requestId = :requestId AND r.deletedAt IS NULL")
     Optional<SupportRequest> findByIdForUpdate(@Param("requestId") Integer requestId);

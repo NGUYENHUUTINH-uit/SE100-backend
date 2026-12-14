@@ -1,6 +1,7 @@
 package com.se100.se100backend.service.impl;
 
-import com.se100.se100backend.entity.RefreshToken;
+
+import com.se100.se100backend.config.TimeConfig;import com.se100.se100backend.entity.RefreshToken;
 import com.se100.se100backend.entity.User;
 import com.se100.se100backend.exception.AppException;
 import com.se100.se100backend.exception.ErrorCode;
@@ -47,7 +48,7 @@ public class RefreshTokenServiceImpl implements RefreshTokenService {
     @Override
     @Transactional(noRollbackFor = AppException.class)
     public RotatedToken rotate(String rawToken) {
-        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime now = LocalDateTime.now(TimeConfig.DEFAULT_ZONE);
         RefreshToken current = refreshTokenRepository.findByTokenHashForUpdate(hash(rawToken))
                 .orElseThrow(() -> new AppException(ErrorCode.REFRESH_TOKEN_INVALID));
         User user = current.getUser();
@@ -78,7 +79,7 @@ public class RefreshTokenServiceImpl implements RefreshTokenService {
         return refreshTokenRepository.findByTokenHashForUpdate(hash(rawToken))
                 .filter(token -> !token.isRevoked())
                 .map(token -> {
-                    token.setRevokedAt(LocalDateTime.now());
+                    token.setRevokedAt(LocalDateTime.now(TimeConfig.DEFAULT_ZONE));
                     return token.getUser();
                 });
     }
@@ -86,7 +87,7 @@ public class RefreshTokenServiceImpl implements RefreshTokenService {
     @Override
     @Transactional
     public void revokeAll(Integer userId) {
-        refreshTokenRepository.revokeAllByUserId(userId, LocalDateTime.now());
+        refreshTokenRepository.revokeAllByUserId(userId, LocalDateTime.now(TimeConfig.DEFAULT_ZONE));
     }
 
     private IssuedToken issue(User user) {
@@ -97,7 +98,7 @@ public class RefreshTokenServiceImpl implements RefreshTokenService {
         RefreshToken entity = refreshTokenRepository.save(RefreshToken.builder()
                 .user(user)
                 .tokenHash(hash(rawToken))
-                .expiresAt(LocalDateTime.now().plus(Duration.ofMillis(refreshExpirationMs)))
+                .expiresAt(LocalDateTime.now(TimeConfig.DEFAULT_ZONE).plus(Duration.ofMillis(refreshExpirationMs)))
                 .build());
         return new IssuedToken(rawToken, entity);
     }

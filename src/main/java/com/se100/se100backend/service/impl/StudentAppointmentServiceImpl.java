@@ -1,6 +1,7 @@
 package com.se100.se100backend.service.impl;
 
-import com.se100.se100backend.dto.appointment.AppointmentResponse;
+
+import com.se100.se100backend.config.TimeConfig;import com.se100.se100backend.dto.appointment.AppointmentResponse;
 import com.se100.se100backend.dto.appointment.AvailableSlotResponse;
 import com.se100.se100backend.dto.appointment.BookAppointmentRequest;
 import com.se100.se100backend.dto.appointment.CancelAppointmentRequest;
@@ -48,7 +49,7 @@ public class StudentAppointmentServiceImpl implements StudentAppointmentService 
     @Override
     @Transactional(readOnly = true)
     public List<AvailableSlotResponse> findAvailableSlots(Integer counselorId, LocalDateTime from, LocalDateTime to) {
-        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime now = LocalDateTime.now(TimeConfig.DEFAULT_ZONE);
         LocalDateTime rangeFrom = from != null ? from : now;
         LocalDateTime rangeTo = to != null ? to : rangeFrom.plus(DEFAULT_RANGE);
         if (!rangeTo.isAfter(rangeFrom) || Duration.between(rangeFrom, rangeTo).compareTo(MAX_RANGE) > 0) {
@@ -75,7 +76,7 @@ public class StudentAppointmentServiceImpl implements StudentAppointmentService 
                 .filter(found -> found.getDeletedAt() == null)
                 .filter(found -> found.getCounselor().getUser().isActive())
                 .orElseThrow(() -> new AppException(ErrorCode.AVAILABILITY_NOT_FOUND));
-        if (!slot.getStartTime().isAfter(LocalDateTime.now())) {
+        if (!slot.getStartTime().isAfter(LocalDateTime.now(TimeConfig.DEFAULT_ZONE))) {
             throw new AppException(ErrorCode.APPOINTMENT_TIME_INVALID, "Suất này đã qua giờ, vui lòng chọn suất khác");
         }
         // Kiểm tra trước để trả lỗi rõ ràng; DB vẫn là chốt chặn cuối khi hai người đặt cùng lúc
@@ -110,7 +111,7 @@ public class StudentAppointmentServiceImpl implements StudentAppointmentService 
     @Transactional
     public List<AppointmentResponse> listMyAppointments(User student, Scope scope) {
         appointmentExpirationService.expireOverdueForStudent(student.getUserId());
-        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime now = LocalDateTime.now(TimeConfig.DEFAULT_ZONE);
         List<Appointment> appointments = scope == Scope.PAST
                 ? appointmentRepository.findPast(student.getUserId(), now, AppointmentRepository.ACTIVE_STATUSES_WITH_RESCHEDULE)
                 : appointmentRepository.findUpcoming(student.getUserId(), now, AppointmentRepository.ACTIVE_STATUSES_WITH_RESCHEDULE);
@@ -128,7 +129,7 @@ public class StudentAppointmentServiceImpl implements StudentAppointmentService 
             throw new AppException(ErrorCode.APPOINTMENT_ACCESS_DENIED);
         }
 
-        if (!appointment.getStartTime().isAfter(LocalDateTime.now())) {
+        if (!appointment.getStartTime().isAfter(LocalDateTime.now(TimeConfig.DEFAULT_ZONE))) {
             throw new AppException(ErrorCode.CANNOT_CANCEL_PAST_APPOINTMENT);
         }
 
@@ -148,7 +149,7 @@ public class StudentAppointmentServiceImpl implements StudentAppointmentService 
         appointment.setStatus(AppointmentStatus.CANCELLED);
         appointment.setCancelledReason(request.getReason().trim());
         appointment.setCancelledBy(student);
-        appointment.setCancelledAt(LocalDateTime.now());
+        appointment.setCancelledAt(LocalDateTime.now(TimeConfig.DEFAULT_ZONE));
 
         appointmentRepository.save(appointment);
         systemLogService.log(student, ACTION_CANCEL, "Appointments", appointment.getAppointmentId(), LogResult.SUCCESS, request.getReason().trim());
@@ -166,7 +167,7 @@ public class StudentAppointmentServiceImpl implements StudentAppointmentService 
             throw new AppException(ErrorCode.APPOINTMENT_ACCESS_DENIED);
         }
 
-        if (!appointment.getStartTime().isAfter(LocalDateTime.now())) {
+        if (!appointment.getStartTime().isAfter(LocalDateTime.now(TimeConfig.DEFAULT_ZONE))) {
             throw new AppException(ErrorCode.CANNOT_CANCEL_PAST_APPOINTMENT, "Không thể đề nghị đổi lịch cho cuộc hẹn đã qua giờ");
         }
 
