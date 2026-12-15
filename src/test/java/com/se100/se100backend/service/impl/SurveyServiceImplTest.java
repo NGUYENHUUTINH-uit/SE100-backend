@@ -674,4 +674,35 @@ class SurveyServiceImplTest {
         negative.getQuestions().get(0).getOptions().get(0).setScore(-1);
         assertInvalid(negative, ErrorCode.SURVEY_INVALID_QUESTIONS);
     }
+
+    @Test
+    void submitSurvey_stripsLegacySampleSuffixFromThresholdDescription() {
+        Survey legacySurvey = Survey.builder()
+                .surveyId(10)
+                .title("Khảo sát sàng lọc")
+                .source("SEED")
+                .version("v1.0")
+                .isApproved(true)
+                .isActiveVersion(true)
+                .questions("""
+                        [{"id":"q1","order":1,"content":"Câu 1","isRequired":true,"options":[{"id":"opt1","text":"Ít","score":1}]}]
+                        """)
+                .scoringRules("""
+                        {"maxScore":3,"thresholds":[{"minScore":0,"maxScore":3,"level":"Căng thẳng nhẹ","description":"Mức độ ghi nhận: Căng thẳng nhẹ (Dữ liệu mẫu tham khảo)","recommendation":"Nghỉ ngơi"}]}
+                        """)
+                .build();
+        when(studentRepository.findById(3)).thenReturn(Optional.of(studentEntity));
+        when(surveyRepository.findBySurveyIdAndDeletedAtIsNull(10)).thenReturn(Optional.of(legacySurvey));
+        when(surveyResultRepository.save(any(SurveyResult.class))).thenAnswer(invocation -> {
+            SurveyResult r = invocation.getArgument(0);
+            r.setResultId(201);
+            r.setCreatedAt(LocalDateTime.now());
+            return r;
+        });
+
+        SurveyResultResponse response = surveyService.submitSurvey(studentUser, answer("q1", "opt1", 1));
+
+        assertThat(response.getLevelDescription()).isEqualTo("Mức độ ghi nhận: Căng thẳng nhẹ");
+        assertThat(response.getLevelDescription()).doesNotContain("Dữ liệu mẫu tham khảo");
+    }
 }

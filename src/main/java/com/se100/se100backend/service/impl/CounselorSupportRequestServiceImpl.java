@@ -1,6 +1,7 @@
 package com.se100.se100backend.service.impl;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
+
+import com.se100.se100backend.config.TimeConfig;import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.se100.se100backend.dto.support.CounselorSupportRequestResponse;
 import com.se100.se100backend.dto.survey.ScoreThresholdDto;
@@ -168,7 +169,7 @@ public class CounselorSupportRequestServiceImpl implements CounselorSupportReque
         // Lưu ý ràng buộc CSDL ck_req_severity_audit: giữ severityLevel là null cho tới khi chuyên viên phân loại mức độ.
         request.setStatus(RequestStatus.ACKNOWLEDGED);
         request.setAssignedTo(counselor);
-        request.setAcknowledgedAt(LocalDateTime.now());
+        request.setAcknowledgedAt(LocalDateTime.now(TimeConfig.DEFAULT_ZONE));
         // B2: sinh viên đã có hồ sơ đang hoạt động do chính chuyên viên này phụ trách -> gắn yêu cầu vào luôn
         if (request.getProfile() == null) {
             supportProfileRepository.findFirstActiveByStudentId(request.getStudent().getStudentId())

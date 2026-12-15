@@ -111,21 +111,21 @@ SELECT
                 "minScore": 0,
                 "maxScore": 4,
                 "level": "Bình thường",
-                "description": "Mức độ ghi nhận: Bình thường (Dữ liệu mẫu tham khảo)",
+                "description": "Mức độ ghi nhận: Bình thường",
                 "recommendation": "Tiếp tục duy trì lối sống lành mạnh và chế độ học tập cân bằng."
             },
             {
                 "minScore": 5,
                 "maxScore": 9,
                 "level": "Căng thẳng nhẹ",
-                "description": "Mức độ ghi nhận: Căng thẳng nhẹ (Dữ liệu mẫu tham khảo)",
+                "description": "Mức độ ghi nhận: Căng thẳng nhẹ",
                 "recommendation": "Nên chú ý nghỉ ngơi, tham gia các hoạt động thư giãn hoặc trao đổi với chuyên viên nếu cần."
             },
             {
                 "minScore": 10,
                 "maxScore": 15,
                 "level": "Cần chú ý theo dõi",
-                "description": "Mức độ ghi nhận: Cần chú ý theo dõi (Dữ liệu mẫu tham khảo)",
+                "description": "Mức độ ghi nhận: Cần chú ý theo dõi",
                 "recommendation": "Khuyến khích đặt lịch hẹn tham vấn với chuyên viên tâm lý để được hỗ trợ định hướng."
             }
         ]

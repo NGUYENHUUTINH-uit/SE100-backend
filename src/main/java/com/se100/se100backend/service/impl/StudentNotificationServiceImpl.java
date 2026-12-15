@@ -1,6 +1,7 @@
 package com.se100.se100backend.service.impl;
 
-import com.se100.se100backend.dto.notification.StudentNotificationItemResponse;
+
+import com.se100.se100backend.config.TimeConfig;import com.se100.se100backend.dto.notification.StudentNotificationItemResponse;
 import com.se100.se100backend.dto.notification.StudentNotificationsResponse;
 import com.se100.se100backend.entity.Notification;
 import com.se100.se100backend.entity.User;
@@ -50,7 +51,7 @@ public class StudentNotificationServiceImpl implements StudentNotificationServic
                 .orElseThrow(() -> new AppException(ErrorCode.NOTIFICATION_NOT_FOUND));
 
         if (notification.getReadAt() == null) {
-            notification.setReadAt(LocalDateTime.now());
+            notification.setReadAt(LocalDateTime.now(TimeConfig.DEFAULT_ZONE));
             notification = notificationRepository.saveAndFlush(notification);
         }
         return toResponse(notification);
@@ -60,7 +61,7 @@ public class StudentNotificationServiceImpl implements StudentNotificationServic
     @Transactional
     public void markAllAsRead(User studentUser) {
         notificationRepository.markAllAsRead(
-                studentUser.getUserId(), NotificationType.APPOINTMENT, LocalDateTime.now());
+                studentUser.getUserId(), NotificationType.APPOINTMENT, LocalDateTime.now(TimeConfig.DEFAULT_ZONE));
     }
 
     private static StudentNotificationItemResponse toResponse(Notification n) {

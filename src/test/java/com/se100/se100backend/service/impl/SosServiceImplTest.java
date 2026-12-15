@@ -483,4 +483,65 @@ class SosServiceImplTest {
         assertEquals(10.87, activeFromOtherDevice.getLatitude());
         verify(supportRequestRepository).save(activeFromOtherDevice);
     }
+
+    @Test
+    void triggerSosOffHoursPopulatesNextServiceWindowAndDisplay() {
+        java.time.Clock vn0600Tue = java.time.Clock.fixed(
+                java.time.ZonedDateTime.of(2026, 12, 15, 6, 0, 0, 0, com.se100.se100backend.config.TimeConfig.DEFAULT_ZONE).toInstant(),
+                com.se100.se100backend.config.TimeConfig.DEFAULT_ZONE);
+        SosServiceImpl zonedService = new SosServiceImpl(
+                supportRequestRepository, studentRepository, emergencyContactRepository, null,
+                requestUpdateRepository, serviceHourRepository, dutyShiftRepository,
+                systemLogService, eventPublisher, vn0600Tue);
+
+        when(studentRepository.findById(101)).thenReturn(Optional.of(student));
+        when(supportRequestRepository.findByStudentAndIdempotencyKey(eq(student), anyString())).thenReturn(Optional.empty());
+        when(supportRequestRepository.findTopByStudentAndSourceAndStatusInOrderByCreatedAtDesc(
+                eq(student), eq(RequestSource.STUDENT_SOS), any())).thenReturn(Optional.empty());
+        // Thứ 3 bị tắt; Thứ 2 và Thứ 4 mở 08:00–17:00
+        when(serviceHourRepository.findAllByOrderByDayOfWeekAsc()).thenReturn(List.of(
+                com.se100.se100backend.entity.ServiceHour.builder()
+                        .dayOfWeek(1).openTime(java.time.LocalTime.of(8, 0)).closeTime(java.time.LocalTime.of(17, 0)).build(),
+                com.se100.se100backend.entity.ServiceHour.builder()
+                        .dayOfWeek(3).openTime(java.time.LocalTime.of(8, 0)).closeTime(java.time.LocalTime.of(17, 0)).build()
+        ));
+        when(dutyShiftRepository.findCovering(any())).thenReturn(List.of());
+        when(supportRequestRepository.saveAndFlush(any(SupportRequest.class))).thenAnswer(inv -> {
+            SupportRequest r = inv.getArgument(0);
+            r.setRequestId(702);
+            return r;
+        });
+
+        SosResponse res = zonedService.triggerSos(studentUser, TriggerSosRequest.builder().idempotencyKey("off-hr-win").build());
+
+        assertTrue(res.getOutOfHours());
+        assertEquals("08:00 ngày mai (Thứ 4)", res.getNextServiceWindow());
+        assertFalse(res.getServiceHoursDisplay().contains("Thứ 3"));
+    }
+
+    @Test
+    void cancelActiveSosIsIdempotentWhenAlreadyReported() {
+        when(studentRepository.findById(101)).thenReturn(Optional.of(student));
+        when(emergencyContactRepository.findActiveByStudentId(101)).thenReturn(List.of(primaryContact));
+
+        SupportRequest active = SupportRequest.builder()
+                .requestId(124)
+                .requestCode("SOS-20261215-IDEMP1")
+                .status(RequestStatus.PENDING)
+                .source(RequestSource.STUDENT_SOS)
+                .student(student)
+                .build();
+
+        when(supportRequestRepository.findTopByStudentAndSourceAndStatusInOrderByCreatedAtDesc(
+                eq(student), eq(RequestSource.STUDENT_SOS), anyCollection()))
+                .thenReturn(Optional.of(active));
+        when(requestUpdateRepository.existsByRequestRequestIdAndContentContaining(124, "[BÁO BẤM NHẦM / ĐÃ AN TOÀN]"))
+                .thenReturn(true);
+
+        SosResponse response = sosService.cancelActiveSos(studentUser);
+
+        assertTrue(response.getMisclickReported());
+        verify(requestUpdateRepository, never()).save(any());
+        verify(supportRequestRepository, never()).saveAndFlush(any());
+    }
 }

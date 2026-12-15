@@ -100,16 +100,24 @@ class ContactAlertServiceImplTest {
     }
 
     @Test
-    void getAlerts_computesNoResponseAfter10MinutesAtReadTime() {
+    void getAlerts_computesNoResponseUsingDynamicConfigAtReadTime() {
         when(emergencyContactRepository.findActiveByUserId(21)).thenReturn(List.of(contact));
         when(emergencyAlertRepository.findAllByContactUserIdWithDetails(21, PageRequest.of(0, 20)))
                 .thenReturn(new PageImpl<>(List.of(alert)));
+        when(systemConfigRepository.findById(com.se100.se100backend.repository.SystemConfigRepository.CONFIG_ID))
+                .thenReturn(Optional.of(SystemConfig.builder().contactResponseDeadlineMinutes(10).build()));
 
         ContactAlertsListResponse response = service.getAlerts(contactUser, 0, 20);
 
         assertEquals(1, response.getActiveAlerts().size());
         assertTrue(response.getActiveAlerts().get(0).isNoResponse());
         assertEquals("Chưa phản hồi", response.getActiveAlerts().get(0).getStatusText());
+
+        when(systemConfigRepository.findById(com.se100.se100backend.repository.SystemConfigRepository.CONFIG_ID))
+                .thenReturn(Optional.of(SystemConfig.builder().contactResponseDeadlineMinutes(20).build()));
+        ContactAlertsListResponse longer = service.getAlerts(contactUser, 0, 20);
+        assertFalse(longer.getActiveAlerts().get(0).isNoResponse());
+        assertEquals("Đang chờ phản hồi", longer.getActiveAlerts().get(0).getStatusText());
     }
 
     @Test
@@ -121,17 +129,16 @@ class ContactAlertServiceImplTest {
     }
 
     @Test
-    void getAlertDetail_firstOpen_setsRecipientAckAndReturnsLocationWhenAllowed() {
+    void getAlertDetail_firstOpen_isReadOnlyAndReturnsLocationWhenAllowed() {
         when(emergencyAlertRepository.findByIdWithDetails(501)).thenReturn(Optional.of(alert));
         when(sharingPermissionService.canReceiveAlerts(contact)).thenReturn(true);
 
         ContactAlertDetailResponse detail = service.getAlertDetail(contactUser, 501);
 
-        assertNotNull(alert.getRecipientAck());
-        assertFalse(detail.isNoResponse());
+        assertNull(alert.getRecipientAck());
         assertEquals(10.87, detail.getLatitude());
         assertEquals(106.80, detail.getLongitude());
-        verify(emergencyAlertRepository).save(alert);
+        verify(emergencyAlertRepository, never()).save(any());
     }
 
     @Test
@@ -231,22 +238,25 @@ class ContactAlertServiceImplTest {
     }
 
     @Test
-    void getAlertDetail_whenDeliveryStatusFailedAndPermitted_promotesDeliveredAndSetsAck() {
+    void respond_whenDeliveryStatusFailedAndPermitted_promotesDeliveredAndSetsAck() {
         alert.setDeliveryStatus(DeliveryStatus.FAILED);
         alert.setExpiresAt(alert.getSentAt().plusMinutes(15));
         openSosRequest.setAssignedTo(Counselor.builder().counselorId(3).fullName("Phạm Quang Thịnh")
                 .internalPhone("0281234567").build());
         when(emergencyAlertRepository.findByIdWithDetails(501)).thenReturn(Optional.of(alert));
+        when(emergencyAlertRepository.saveAndFlush(any())).thenReturn(alert);
         when(sharingPermissionService.canReceiveAlerts(contact)).thenReturn(true);
+        when(systemConfigRepository.findById(com.se100.se100backend.repository.SystemConfigRepository.CONFIG_ID))
+                .thenReturn(Optional.of(SystemConfig.builder().contactResponseDeadlineMinutes(7).build()));
 
-        ContactAlertDetailResponse detail = service.getAlertDetail(contactUser, 501);
+        ContactAlertDetailResponse detail = service.respond(contactUser, 501, ContactAlertResponseAction.CAN_HELP);
 
         assertEquals(DeliveryStatus.DELIVERED, alert.getDeliveryStatus());
         assertNotNull(alert.getRecipientAck());
         assertTrue(alert.getExpiresAt().isAfter(alert.getSentAt()));
         assertEquals("0281234567", detail.getCounselorPhone());
         assertEquals("ASSIGNED_COUNSELOR", detail.getPhoneSource());
-        verify(emergencyAlertRepository).save(alert);
+        verify(emergencyAlertRepository).saveAndFlush(alert);
     }
 
     @Test

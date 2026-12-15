@@ -26,6 +26,7 @@ import com.se100.se100backend.repository.StudentRepository;
 import com.se100.se100backend.repository.SupportRequestRepository;
 import com.se100.se100backend.service.SosService;
 import com.se100.se100backend.service.SystemLogService;
+import com.se100.se100backend.util.ServiceHoursFormatter;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationEventPublisher;
@@ -60,6 +61,7 @@ public class SosServiceImpl implements SosService {
     private static final String CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
     private static final int CODE_RANDOM_LENGTH = 6;
     private static final int MAX_CODE_GENERATION_RETRIES = 5;
+    private static final String MISCLICK_PREFIX = "[BÁO BẤM NHẦM / ĐÃ AN TOÀN]";
     private static final DateTimeFormatter DATE_FORMATTER = DateTimeFormatter.ofPattern("yyyyMMdd");
     private final SecureRandom secureRandom = new SecureRandom();
 
@@ -249,9 +251,16 @@ public class SosServiceImpl implements SosService {
                         student, RequestSource.STUDENT_SOS, ACTIVE_STATUSES)
                 .orElseThrow(() -> new AppException(ErrorCode.REQUEST_NOT_FOUND, "Không có tín hiệu SOS nào đang hoạt động để gửi ghi chú"));
 
+        if (Boolean.TRUE.equals(request.getIsMisclick())
+                && activeSos.getRequestId() != null
+                && requestUpdateRepository != null
+                && requestUpdateRepository.existsByRequestRequestIdAndContentContaining(activeSos.getRequestId(), MISCLICK_PREFIX)) {
+            return buildSosResponse(activeSos, student);
+        }
+
         String rawContent = request.getContent() != null ? request.getContent().trim() : "";
         String noteContent = Boolean.TRUE.equals(request.getIsMisclick())
-                ? "[BÁO BẤM NHẦM / ĐÃ AN TOÀN] " + (rawContent.isEmpty() ? "Sinh viên báo lỡ tay bấm nhầm / hiện đã an toàn" : rawContent)
+                ? MISCLICK_PREFIX + " " + (rawContent.isEmpty() ? "Sinh viên báo lỡ tay bấm nhầm / hiện đã an toàn" : rawContent)
                 : rawContent;
 
         // 1. Lưu bản ghi RequestUpdate
@@ -296,7 +305,22 @@ public class SosServiceImpl implements SosService {
                     .orElse(null);
         }
 
-        return SosResponse.from(request, contactName, contactPhone, contactResponded, primaryDelivery);
+        boolean misclickReported = Boolean.TRUE.equals(request.getIsFalseSos())
+                || (request.getRequestId() != null
+                && requestUpdateRepository != null
+                && requestUpdateRepository.existsByRequestRequestIdAndContentContaining(request.getRequestId(), MISCLICK_PREFIX))
+                || (request.getDescription() != null && request.getDescription().contains(MISCLICK_PREFIX));
+
+        String nextServiceWindow = null;
+        String serviceHoursDisplay = null;
+        if (Boolean.TRUE.equals(request.getIsOutOfHours()) && serviceHourRepository != null) {
+            List<com.se100.se100backend.entity.ServiceHour> hours = serviceHourRepository.findAllByOrderByDayOfWeekAsc();
+            nextServiceWindow = ServiceHoursFormatter.resolveNextServiceWindow(hours, LocalDateTime.now(effectiveClock()));
+            serviceHoursDisplay = ServiceHoursFormatter.formatServiceHours(hours);
+        }
+
+        return SosResponse.from(request, contactName, contactPhone, contactResponded, primaryDelivery,
+                nextServiceWindow, serviceHoursDisplay, misclickReported);
     }
 
     private String generateSosRequestCode() {

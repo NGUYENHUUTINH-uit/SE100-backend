@@ -1,5 +1,6 @@
 package com.se100.se100backend.service.impl;
 
+import com.se100.se100backend.config.TimeConfig;
 import com.se100.se100backend.dto.sos.CounselorAlertContextResponse;
 import com.se100.se100backend.dto.sos.CreateCounselorAlertRequest;
 import com.se100.se100backend.entity.*;
@@ -27,7 +28,7 @@ public class CounselorAlertServiceImpl implements CounselorAlertService {
 
     private static final String CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
     private static final DateTimeFormatter DATE_FORMATTER = DateTimeFormatter.ofPattern("yyyyMMdd");
-    private static final long ALERT_TTL_MILLIS = 15 * 60 * 1000L;
+    private static final int DEFAULT_ALERT_TTL_MINUTES = 15;
     private final SecureRandom secureRandom = new SecureRandom();
 
     private final StudentRepository studentRepository;
@@ -37,6 +38,7 @@ public class CounselorAlertServiceImpl implements CounselorAlertService {
     private final EmergencyContactRepository emergencyContactRepository;
     private final EmergencyAlertRepository emergencyAlertRepository;
     private final RequestActionRepository requestActionRepository;
+    private final SystemConfigRepository systemConfigRepository;
     private final DeviceTokenService deviceTokenService;
     private final FcmPushService fcmPushService;
     private final SystemLogService systemLogService;
@@ -180,6 +182,7 @@ public class CounselorAlertServiceImpl implements CounselorAlertService {
             req = supportRequestRepository.saveAndFlush(created);
         }
 
+        int deadlineMinutes = resolveContactResponseDeadlineMinutes();
         int createdCount = 0;
         boolean anyContactDelivered = false;
         int failedContacts = 0;
@@ -206,11 +209,11 @@ public class CounselorAlertServiceImpl implements CounselorAlertService {
                     .usedSchoolFallback(false)
                     .alternateRecipientReason(alternateReason)
                     .deliveryStatus(DeliveryStatus.PENDING)
-                    .expiresAt(now.plusMinutes(15))
+                    .expiresAt(now.plusMinutes(deadlineMinutes))
                     .createdBy(counselorUser)
                     .build());
             if (existing != null) {
-                alert.setExpiresAt(now.plusMinutes(15));
+                alert.setExpiresAt(now.plusMinutes(deadlineMinutes));
             }
 
             List<DeviceToken> tokens = deviceTokenService.findByUserId(contact.getUser().getUserId());
@@ -249,7 +252,7 @@ public class CounselorAlertServiceImpl implements CounselorAlertService {
                     .alternateRecipientReason(hasText(body.getAlternateReason()) ? body.getAlternateReason().trim() : body.getReason().trim())
                     .deliveryStatus(DeliveryStatus.DELIVERED)
                     .sentAt(now)
-                    .expiresAt(now.plusMinutes(15))
+                    .expiresAt(now.plusMinutes(deadlineMinutes))
                     .createdBy(counselorUser)
                     .build());
             createdCount++;
@@ -272,12 +275,22 @@ public class CounselorAlertServiceImpl implements CounselorAlertService {
         return req.getRequestId();
     }
 
+    private int resolveContactResponseDeadlineMinutes() {
+        if (systemConfigRepository == null) {
+            return DEFAULT_ALERT_TTL_MINUTES;
+        }
+        return systemConfigRepository.findById(SystemConfigRepository.CONFIG_ID)
+                .map(SystemConfig::getContactResponseDeadlineMinutes)
+                .filter(m -> m > 0)
+                .orElse(DEFAULT_ALERT_TTL_MINUTES);
+    }
+
     private static boolean hasText(String s) {
         return s != null && !s.isBlank();
     }
 
     private String generateCode() {
-        String date = LocalDate.now().format(DATE_FORMATTER);
+        String date = LocalDate.now(TimeConfig.DEFAULT_ZONE).format(DATE_FORMATTER);
         StringBuilder sb = new StringBuilder(6);
         for (int i = 0; i < 6; i++) {
             sb.append(CODE_ALPHABET.charAt(secureRandom.nextInt(CODE_ALPHABET.length())));

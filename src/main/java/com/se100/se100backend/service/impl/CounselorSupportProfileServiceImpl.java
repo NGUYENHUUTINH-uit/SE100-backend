@@ -1,6 +1,7 @@
 package com.se100.se100backend.service.impl;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
+
+import com.se100.se100backend.config.TimeConfig;import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.se100.se100backend.dto.supportprofile.CounselorProfileDetailResponse;
 import com.se100.se100backend.dto.supportprofile.CounselorProfileListItemResponse;
@@ -134,7 +135,7 @@ public class CounselorSupportProfileServiceImpl implements CounselorSupportProfi
         SupportProfile profile = SupportProfile.builder()
                 .student(student)
                 .assignedCounselor(counselor)
-                .receivedDate(LocalDate.now())
+                .receivedDate(LocalDate.now(TimeConfig.DEFAULT_ZONE))
                 .status(ProfileStatus.IN_PROGRESS)
                 .summary(request.getSummary())
                 .build();
@@ -167,7 +168,7 @@ public class CounselorSupportProfileServiceImpl implements CounselorSupportProfi
         validateOwnership(counselor, profile);
 
         profile.setSummary(request.getSummary());
-        profile.setUpdatedAt(LocalDateTime.now());
+        profile.setUpdatedAt(LocalDateTime.now(TimeConfig.DEFAULT_ZONE));
         SupportProfile updated = supportProfileRepository.save(profile);
 
         systemLogService.log(
@@ -195,7 +196,7 @@ public class CounselorSupportProfileServiceImpl implements CounselorSupportProfi
         if (request.getSummary() != null && !request.getSummary().isBlank()) {
             profile.setSummary(request.getSummary());
         }
-        profile.setUpdatedAt(LocalDateTime.now());
+        profile.setUpdatedAt(LocalDateTime.now(TimeConfig.DEFAULT_ZONE));
         SupportProfile updated = supportProfileRepository.save(profile);
 
         systemLogService.log(

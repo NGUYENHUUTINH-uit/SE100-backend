@@ -1,6 +1,7 @@
 package com.se100.se100backend.service.impl;
 
-import com.se100.se100backend.dto.availability.AvailabilitySlotResponse;
+
+import com.se100.se100backend.config.TimeConfig;import com.se100.se100backend.dto.availability.AvailabilitySlotResponse;
 import com.se100.se100backend.dto.availability.CreateAvailabilityRequest;
 import com.se100.se100backend.dto.availability.ScheduleConfigResponse;
 import com.se100.se100backend.entity.CounselorAvailability;
@@ -49,7 +50,7 @@ public class CounselorAvailabilityServiceImpl implements CounselorAvailabilitySe
         if (!end.isAfter(start) || !start.toLocalDate().equals(end.toLocalDate())) {
             throw new AppException(ErrorCode.APPOINTMENT_TIME_INVALID, "Khung giờ phải nằm trong cùng một ngày và kết thúc sau khi bắt đầu");
         }
-        if (!start.isAfter(LocalDateTime.now())) {
+        if (!start.isAfter(LocalDateTime.now(TimeConfig.DEFAULT_ZONE))) {
             throw new AppException(ErrorCode.APPOINTMENT_TIME_INVALID, "Không tạo được lịch làm việc trong quá khứ");
         }
         int minutes = sessionMinutes();
@@ -86,7 +87,7 @@ public class CounselorAvailabilityServiceImpl implements CounselorAvailabilitySe
     @Override
     @Transactional(readOnly = true)
     public List<AvailabilitySlotResponse> listSlots(User counselor, LocalDateTime from, LocalDateTime to) {
-        LocalDateTime rangeFrom = from != null ? from : LocalDateTime.now();
+        LocalDateTime rangeFrom = from != null ? from : LocalDateTime.now(TimeConfig.DEFAULT_ZONE);
         LocalDateTime rangeTo = to != null ? to : rangeFrom.plus(DEFAULT_RANGE);
         if (!rangeTo.isAfter(rangeFrom) || Duration.between(rangeFrom, rangeTo).compareTo(MAX_RANGE) > 0) {
             throw new AppException(ErrorCode.INVALID_REQUEST, "Khoảng thời gian không hợp lệ (tối đa 62 ngày)");
@@ -108,7 +109,7 @@ public class CounselorAvailabilityServiceImpl implements CounselorAvailabilitySe
         if (!availabilityRepository.findBookedIds(List.of(availabilityId)).isEmpty()) {
             throw new AppException(ErrorCode.SLOT_ALREADY_BOOKED, "Suất đã có lịch hẹn, không xóa được");
         }
-        slot.setDeletedAt(LocalDateTime.now());
+        slot.setDeletedAt(LocalDateTime.now(TimeConfig.DEFAULT_ZONE));
         systemLogService.log(counselor, ACTION_DELETE, "Counselor_Availability", availabilityId, LogResult.SUCCESS, null);
     }
 

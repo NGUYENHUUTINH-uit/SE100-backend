@@ -341,7 +341,7 @@ public class AdminUserServiceImpl implements AdminUserService {
         User user = findModifiableTarget(admin, userId, ACTION_DELETE_USER);
         ensureNotLastActiveAdmin(admin, user, ACTION_DELETE_USER);
 
-        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime now = LocalDateTime.now(TimeConfig.DEFAULT_ZONE);
         user.setDeletedAt(now);
         if (user.getRole() == UserRole.STUDENT) {
             studentRepository.findById(userId).ifPresent(student -> student.setDeletedAt(now));

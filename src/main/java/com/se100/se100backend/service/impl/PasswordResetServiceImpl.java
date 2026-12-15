@@ -1,6 +1,7 @@
 package com.se100.se100backend.service.impl;
 
-import com.se100.se100backend.dto.ForgotPasswordRequest;
+
+import com.se100.se100backend.config.TimeConfig;import com.se100.se100backend.dto.ForgotPasswordRequest;
 import com.se100.se100backend.dto.ForgotPasswordResponse;
 import com.se100.se100backend.dto.ResetPasswordRequest;
 import com.se100.se100backend.dto.VerifyPasswordResetOtpResponse;
@@ -86,7 +87,7 @@ public class PasswordResetServiceImpl implements PasswordResetService {
             throw ex;
         }
         PasswordResetVerification v = issued.verification();
-        LocalDateTime createdAt = v.getCreatedAt() != null ? v.getCreatedAt() : LocalDateTime.now();
+        LocalDateTime createdAt = v.getCreatedAt() != null ? v.getCreatedAt() : LocalDateTime.now(TimeConfig.DEFAULT_ZONE);
         return new Requested(issued.user(), ForgotPasswordResponse.builder()
                 .email(v.getEmail())
                 .codeExpiresAt(v.getExpiresAt())
@@ -107,7 +108,7 @@ public class PasswordResetServiceImpl implements PasswordResetService {
                 .orElseThrow(() -> new AppException(ErrorCode.OTP_INVALID_OR_EXPIRED));
         User user = student.getUser();
 
-        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime now = LocalDateTime.now(TimeConfig.DEFAULT_ZONE);
         List<PasswordResetVerification> usable = verificationRepository.lockUsableOtpByUserId(user.getUserId(), now);
         for (PasswordResetVerification v : usable) {
             if (passwordEncoder.matches(otp, v.getCodeHash())) {
@@ -139,7 +140,7 @@ public class PasswordResetServiceImpl implements PasswordResetService {
             throw new AppException(ErrorCode.PASSWORD_CONFIRM_MISMATCH);
         }
 
-        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime now = LocalDateTime.now(TimeConfig.DEFAULT_ZONE);
         PasswordResetVerification v = verificationRepository.findByResetTokenHashForUpdate(hash(request.getResetToken().trim()))
                 .orElseThrow(() -> new AppException(ErrorCode.RESET_TOKEN_INVALID_OR_EXPIRED));
 
@@ -190,7 +191,7 @@ public class PasswordResetServiceImpl implements PasswordResetService {
             throw new AppException(ErrorCode.ACCOUNT_LOCKED);
         }
 
-        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime now = LocalDateTime.now(TimeConfig.DEFAULT_ZONE);
         verificationRepository.findTopByUserUserIdOrderByCreatedAtDesc(user.getUserId())
                 .map(last -> last.getCreatedAt().plus(resendCooldown))
                 .filter(availableAt -> availableAt.isAfter(now))

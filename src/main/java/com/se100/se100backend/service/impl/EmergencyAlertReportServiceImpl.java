@@ -149,6 +149,9 @@ public class EmergencyAlertReportServiceImpl implements EmergencyAlertReportServ
                     .filter(name -> !name.isBlank())
                     .orElse(actor.getUsername());
         }
+        if (actor.getRole() == UserRole.ADMIN) {
+            return "Quản trị viên (" + actor.getUsername() + ")";
+        }
         return actor.getUsername();
     }
 

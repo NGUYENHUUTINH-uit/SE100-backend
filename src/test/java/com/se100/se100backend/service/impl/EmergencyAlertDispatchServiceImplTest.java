@@ -302,4 +302,51 @@ class EmergencyAlertDispatchServiceImplTest {
 
         verify(emailService).sendEmergencyNotification(eq("sv01@gm.uit.edu.vn"), anyString(), anyString());
     }
+
+    @Test
+    void dispatchForSos_usesDynamicContactResponseDeadlineMinutes() {
+        SystemConfigRepository cfgRepo = mock(SystemConfigRepository.class);
+        when(cfgRepo.findById(SystemConfigRepository.CONFIG_ID)).thenReturn(Optional.of(
+                SystemConfig.builder().configId(1).contactResponseDeadlineMinutes(7).build()));
+        EmergencyAlertDispatchServiceImpl wired = new EmergencyAlertDispatchServiceImpl(
+                supportRequestRepository,
+                studentConsentRepository,
+                emergencyContactRepository,
+                emergencyAlertRepository,
+                notificationRepository,
+                userRepository,
+                sharingPermissionService,
+                deviceTokenService,
+                fcmPushService,
+                systemLogService,
+                transactionManager,
+                null,
+                null,
+                cfgRepo,
+                null,
+                null
+        );
+        when(supportRequestRepository.findById(100)).thenReturn(Optional.of(sosRequest));
+        when(studentConsentRepository.findByStudentStudentIdOrderByConsentedAtDescConsentIdDesc(1)).thenReturn(List.of());
+        when(emergencyContactRepository.findActiveByStudentId(1)).thenReturn(List.of(contact1));
+        when(sharingPermissionService.canReceiveAlerts(contact1)).thenReturn(true);
+        when(emergencyAlertRepository.findByRequestRequestIdAndContactContactIdAndDeletedAtIsNull(100, 11))
+                .thenReturn(Optional.empty());
+        ArgumentCaptor<EmergencyAlert> captor = ArgumentCaptor.forClass(EmergencyAlert.class);
+        when(emergencyAlertRepository.saveAndFlush(captor.capture())).thenAnswer(inv -> {
+            EmergencyAlert a = inv.getArgument(0);
+            a.setAlertId(515);
+            return a;
+        });
+        when(emergencyAlertRepository.findById(515)).thenAnswer(inv -> Optional.of(captor.getValue()));
+        when(deviceTokenService.findByUserId(21)).thenReturn(List.of());
+
+        wired.dispatchForSosAsync(100, 1);
+
+        EmergencyAlert saved = captor.getValue();
+        assertNotNull(saved.getExpiresAt());
+        assertNotNull(saved.getSentAt());
+        long diffMins = java.time.Duration.between(saved.getSentAt(), saved.getExpiresAt()).toMinutes();
+        assertTrue(diffMins >= 6 && diffMins <= 7);
+    }
 }

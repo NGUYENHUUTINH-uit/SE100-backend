@@ -42,7 +42,7 @@ import java.util.Objects;
 @Service
 public class ContactAlertServiceImpl implements ContactAlertService {
 
-    private static final int NO_RESPONSE_MINUTES = 10;
+    private static final int DEFAULT_CONTACT_RESPONSE_DEADLINE_MINUTES = 15;
     private static final int MAX_PAGE_SIZE = 50;
 
     static final String PHONE_SOURCE_ASSIGNED_COUNSELOR = "ASSIGNED_COUNSELOR";
@@ -140,18 +140,10 @@ public class ContactAlertServiceImpl implements ContactAlertService {
     }
 
     @Override
-    @Transactional
+    @Transactional(readOnly = true)
     public ContactAlertDetailResponse getAlertDetail(User contactUser, Integer alertId) {
         EmergencyAlert alert = findOwnedAlert(contactUser, alertId, "VIEW_CONTACT_ALERT");
-
         LocalDateTime now = LocalDateTime.now(effectiveClock());
-        if (alert.getRecipientAck() == null && !isAlertTerminal(alert) && canPromoteToDelivered(alert)) {
-            promoteDeliveredIfNeeded(alert, now);
-            LocalDateTime ackTime = now.isBefore(alert.getSentAt()) ? alert.getSentAt() : now;
-            alert.setRecipientAck(ackTime);
-            emergencyAlertRepository.save(alert);
-        }
-
         return toDetail(alert, now);
     }
 
@@ -167,8 +159,9 @@ public class ContactAlertServiceImpl implements ContactAlertService {
             throw new AppException(ErrorCode.UNAUTHORIZED, "Quyền nhận cảnh báo đã bị thu hồi hoặc chưa xác minh");
         }
 
+        int deadlineMinutes = resolveContactResponseDeadlineMinutes();
         LocalDateTime now = LocalDateTime.now(effectiveClock());
-        promoteDeliveredIfNeeded(alert, now);
+        promoteDeliveredIfNeeded(alert, now, deadlineMinutes);
         if (alert.getRecipientAck() == null) {
             LocalDateTime ackTime = now.isBefore(alert.getSentAt()) ? alert.getSentAt() : now;
             alert.setRecipientAck(ackTime);
@@ -248,23 +241,34 @@ public class ContactAlertServiceImpl implements ContactAlertService {
         return alert.getContact() == null || sharingPermissionService.canReceiveAlerts(alert.getContact());
     }
 
-    private static void promoteDeliveredIfNeeded(EmergencyAlert alert, LocalDateTime now) {
+    private static void promoteDeliveredIfNeeded(EmergencyAlert alert, LocalDateTime now, int deadlineMinutes) {
         if (alert.getSentAt() == null) {
             alert.setSentAt(now);
         }
         if (alert.getExpiresAt() != null && !alert.getExpiresAt().isAfter(alert.getSentAt())) {
-            alert.setExpiresAt(alert.getSentAt().plusMinutes(15));
+            alert.setExpiresAt(alert.getSentAt().plusMinutes(deadlineMinutes));
         }
         if (alert.getDeliveryStatus() == DeliveryStatus.PENDING || alert.getDeliveryStatus() == DeliveryStatus.FAILED) {
             alert.setDeliveryStatus(DeliveryStatus.DELIVERED);
         }
     }
 
+    private int resolveContactResponseDeadlineMinutes() {
+        if (systemConfigRepository == null) {
+            return DEFAULT_CONTACT_RESPONSE_DEADLINE_MINUTES;
+        }
+        return systemConfigRepository.findById(SystemConfigRepository.CONFIG_ID)
+                .map(com.se100.se100backend.entity.SystemConfig::getContactResponseDeadlineMinutes)
+                .filter(m -> m > 0)
+                .orElse(DEFAULT_CONTACT_RESPONSE_DEADLINE_MINUTES);
+    }
+
     private boolean computeNoResponse(EmergencyAlert alert, LocalDateTime now) {
+        int deadlineMinutes = resolveContactResponseDeadlineMinutes();
         return !isAlertTerminal(alert)
                 && alert.getSentAt() != null
                 && alert.getRecipientAck() == null
-                && !alert.getSentAt().plusMinutes(NO_RESPONSE_MINUTES).isAfter(now);
+                && !alert.getSentAt().plusMinutes(deadlineMinutes).isAfter(now);
     }
 
     private String computeStatusText(EmergencyAlert alert, boolean isClosed, boolean isNoResponse) {

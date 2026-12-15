@@ -540,6 +540,7 @@ public class EmergencyAlertDispatchServiceImpl implements EmergencyAlertDispatch
                 String alternateReason = (Integer.valueOf(2).equals(contact.getPriority()) && hasPermittedPrimary)
                         ? PRIORITY2_PARALLEL_REASON
                         : null;
+                int deadlineMinutes = resolveContactResponseDeadlineMinutes();
                 EmergencyAlert alert = EmergencyAlert.builder()
                         .request(supportRequest)
                         .recipientType(RecipientType.CONTACT)
@@ -547,7 +548,7 @@ public class EmergencyAlertDispatchServiceImpl implements EmergencyAlertDispatch
                         .sharingBasis(SharingBasis.CONSENT)
                         .alternateRecipientReason(alternateReason)
                         .deliveryStatus(DeliveryStatus.PENDING)
-                        .expiresAt(now.plusMinutes(ALERT_TTL_MINUTES))
+                        .expiresAt(now.plusMinutes(deadlineMinutes))
                         .createdBy(alertCreator)
                         .build();
                 EmergencyAlert saved = emergencyAlertRepository.saveAndFlush(alert);
@@ -675,11 +676,12 @@ public class EmergencyAlertDispatchServiceImpl implements EmergencyAlertDispatch
         if (alert == null) {
             return;
         }
+        int deadlineMinutes = resolveContactResponseDeadlineMinutes();
         LocalDateTime now = LocalDateTime.now(effectiveClock());
         alert.setDeliveryStatus(DeliveryStatus.DELIVERED);
         alert.setSentAt(now);
         if (alert.getExpiresAt() != null && !alert.getExpiresAt().isAfter(now)) {
-            alert.setExpiresAt(now.plusMinutes(ALERT_TTL_MINUTES));
+            alert.setExpiresAt(now.plusMinutes(deadlineMinutes));
         }
         emergencyAlertRepository.save(alert);
 
@@ -707,12 +709,13 @@ public class EmergencyAlertDispatchServiceImpl implements EmergencyAlertDispatch
         if (alert == null) {
             return;
         }
+        int deadlineMinutes = resolveContactResponseDeadlineMinutes();
         LocalDateTime now = LocalDateTime.now(effectiveClock());
         // ck_alert_sent: trạng thái DELIVERED và FAILED đều bắt buộc SentAt IS NOT NULL; ck_alert_expiry: ExpiresAt > SentAt
         alert.setDeliveryStatus(DeliveryStatus.FAILED);
         alert.setSentAt(now);
         if (alert.getExpiresAt() != null && !alert.getExpiresAt().isAfter(now)) {
-            alert.setExpiresAt(now.plusMinutes(ALERT_TTL_MINUTES));
+            alert.setExpiresAt(now.plusMinutes(deadlineMinutes));
         }
         emergencyAlertRepository.save(alert);
 
@@ -734,5 +737,15 @@ public class EmergencyAlertDispatchServiceImpl implements EmergencyAlertDispatch
                 LogResult.DENIED,
                 "requestId=" + requestId + ", recipientUserId=" + recipientUserId + ", code=" + errorCode + " | " + note
         );
+    }
+
+    private int resolveContactResponseDeadlineMinutes() {
+        if (systemConfigRepository == null) {
+            return ALERT_TTL_MINUTES;
+        }
+        return systemConfigRepository.findById(SystemConfigRepository.CONFIG_ID)
+                .map(SystemConfig::getContactResponseDeadlineMinutes)
+                .filter(m -> m > 0)
+                .orElse(ALERT_TTL_MINUTES);
     }
 }

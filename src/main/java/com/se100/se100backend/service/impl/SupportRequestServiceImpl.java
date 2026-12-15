@@ -1,6 +1,7 @@
 package com.se100.se100backend.service.impl;
 
-import com.se100.se100backend.dto.support.CreateSupportRequest;
+
+import com.se100.se100backend.config.TimeConfig;import com.se100.se100backend.dto.support.CreateSupportRequest;
 import com.se100.se100backend.dto.support.SupportRequestResponse;
 import com.se100.se100backend.entity.Student;
 import com.se100.se100backend.entity.SupportRequest;
@@ -108,7 +109,7 @@ public class SupportRequestServiceImpl implements SupportRequestService {
 
     private String generateRequestCode() {
         StringBuilder sb = new StringBuilder("YC-");
-        sb.append(LocalDate.now().format(DATE_FORMATTER)).append("-");
+        sb.append(LocalDate.now(TimeConfig.DEFAULT_ZONE).format(DATE_FORMATTER)).append("-");
         for (int i = 0; i < CODE_RANDOM_LENGTH; i++) {
             int index = secureRandom.nextInt(CODE_ALPHABET.length());
             sb.append(CODE_ALPHABET.charAt(index));

@@ -1,6 +1,7 @@
 package com.se100.se100backend.service.impl;
 
-import com.se100.se100backend.dto.RegisterRequest;
+
+import com.se100.se100backend.config.TimeConfig;import com.se100.se100backend.dto.RegisterRequest;
 import com.se100.se100backend.dto.RegisterResponse;
 import com.se100.se100backend.entity.EmailVerification;
 import com.se100.se100backend.entity.Student;
@@ -111,7 +112,7 @@ public class StudentRegistrationServiceImpl implements StudentRegistrationServic
                 .orElseThrow(() -> new AppException(ErrorCode.OTP_INVALID_OR_EXPIRED));
         User user = student.getUser();
 
-        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime now = LocalDateTime.now(TimeConfig.DEFAULT_ZONE);
         List<EmailVerification> usable = verificationRepository.lockUsableByUserId(user.getUserId(), now);
         for (EmailVerification v : usable) {
             if (passwordEncoder.matches(otp, v.getCodeHash())) {
@@ -152,7 +153,7 @@ public class StudentRegistrationServiceImpl implements StudentRegistrationServic
 
         User user = findPendingOrCreate(roster, studentCode, email, request.getFullName(), phone);
 
-        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime now = LocalDateTime.now(TimeConfig.DEFAULT_ZONE);
         verificationRepository.findTopByUserUserIdOrderByCreatedAtDesc(user.getUserId())
                 .map(last -> last.getCreatedAt().plus(resendCooldown))
                 .filter(availableAt -> availableAt.isAfter(now))

@@ -1,6 +1,7 @@
 package com.se100.se100backend.service.impl;
 
-import com.se100.se100backend.entity.Appointment;
+
+import com.se100.se100backend.config.TimeConfig;import com.se100.se100backend.entity.Appointment;
 import com.se100.se100backend.entity.DeviceToken;
 import com.se100.se100backend.entity.Notification;
 import com.se100.se100backend.entity.User;
@@ -127,7 +128,7 @@ public class AppointmentNotificationServiceImpl implements AppointmentNotificati
 
                 User studentUser = userRepository.getReferenceById(event.getStudentUserId());
                 Appointment appointment = appointmentRepository.getReferenceById(event.getAppointmentId());
-                LocalDateTime now = LocalDateTime.now();
+                LocalDateTime now = LocalDateTime.now(TimeConfig.DEFAULT_ZONE);
 
                 notificationRepository.save(Notification.builder()
                         .recipientUser(studentUser)

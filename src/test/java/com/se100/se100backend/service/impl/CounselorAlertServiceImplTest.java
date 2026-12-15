@@ -43,6 +43,8 @@ class CounselorAlertServiceImplTest {
     @Mock
     private RequestActionRepository requestActionRepository;
     @Mock
+    private SystemConfigRepository systemConfigRepository;
+    @Mock
     private DeviceTokenService deviceTokenService;
     @Mock
     private FcmPushService fcmPushService;
@@ -217,5 +219,38 @@ class CounselorAlertServiceImplTest {
                 .satisfies(ex -> assertThat(((AppException) ex).getErrorCode()).isEqualTo(ErrorCode.INVALID_REQUEST));
         verify(fcmPushService, never()).sendSosAlert(anyString(), anyInt());
         verify(requestActionRepository, never()).save(any());
+    }
+
+    @Test
+    void createManualAlert_usesDynamicContactResponseDeadlineMinutes() {
+        when(counselorRepository.findById(10)).thenReturn(Optional.of(counselor));
+        when(studentRepository.findById(20)).thenReturn(Optional.of(student));
+        when(emergencyContactRepository.findActiveByStudentId(20)).thenReturn(List.of(eligibleContact));
+        when(systemConfigRepository.findById(SystemConfigRepository.CONFIG_ID))
+                .thenReturn(Optional.of(SystemConfig.builder().contactResponseDeadlineMinutes(7).build()));
+        when(supportRequestRepository.saveAndFlush(any())).thenAnswer(inv -> {
+            SupportRequest r = inv.getArgument(0);
+            r.setRequestId(503);
+            return r;
+        });
+        when(emergencyAlertRepository.findByRequestRequestIdAndContactContactIdAndDeletedAtIsNull(503, 100))
+                .thenReturn(Optional.empty());
+        when(emergencyAlertRepository.save(any())).thenAnswer(inv -> {
+            EmergencyAlert a = inv.getArgument(0);
+            if (a.getAlertId() == null) a.setAlertId(702);
+            return a;
+        });
+        when(deviceTokenService.findByUserId(30)).thenReturn(List.of());
+
+        CreateCounselorAlertRequest req = new CreateCounselorAlertRequest();
+        req.setStudentId(20);
+        req.setReason("Kiểm tra thời hạn phản hồi động");
+        req.setContactIds(List.of(100));
+
+        service.createManualAlert(counselorUser, req);
+
+        verify(emergencyAlertRepository, atLeastOnce()).save(argThat(a ->
+                a.getSentAt() != null && a.getExpiresAt() != null
+                        && java.time.Duration.between(a.getSentAt(), a.getExpiresAt()).toMinutes() == 7));
     }
 }

@@ -1,5 +1,6 @@
 package com.se100.se100backend.config;
 
+import com.google.api.client.http.javanet.NetHttpTransport;
 import com.google.auth.oauth2.GoogleCredentials;
 import com.google.firebase.FirebaseApp;
 import com.google.firebase.FirebaseOptions;
@@ -50,6 +51,7 @@ public class FirebaseConfig {
             FirebaseApp app = existing != null ? existing : FirebaseApp.initializeApp(
                     FirebaseOptions.builder()
                             .setCredentials(GoogleCredentials.fromStream(serviceAccount))
+                            .setHttpTransport(new NetHttpTransport())
                             .build(),
                     APP_NAME
             );

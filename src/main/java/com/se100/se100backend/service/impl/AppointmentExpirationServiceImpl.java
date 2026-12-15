@@ -1,6 +1,7 @@
 package com.se100.se100backend.service.impl;
 
-import com.se100.se100backend.entity.Appointment;
+
+import com.se100.se100backend.config.TimeConfig;import com.se100.se100backend.entity.Appointment;
 import com.se100.se100backend.enums.AppointmentStatus;
 import com.se100.se100backend.enums.LogResult;
 import com.se100.se100backend.repository.AppointmentRepository;
@@ -30,7 +31,7 @@ public class AppointmentExpirationServiceImpl implements AppointmentExpirationSe
     @Transactional
     public int expireOverdueAppointments() {
         List<Appointment> overdue = appointmentRepository.findOverdueByStatuses(
-                LocalDateTime.now(), AppointmentRepository.EXPIRABLE_STATUSES);
+                LocalDateTime.now(TimeConfig.DEFAULT_ZONE), AppointmentRepository.EXPIRABLE_STATUSES);
         return expireAll(overdue);
     }
 
@@ -38,7 +39,7 @@ public class AppointmentExpirationServiceImpl implements AppointmentExpirationSe
     @Transactional
     public int expireOverdueForCounselor(Integer counselorId) {
         List<Appointment> overdue = appointmentRepository.findOverdueForCounselorByStatuses(
-                counselorId, LocalDateTime.now(), AppointmentRepository.EXPIRABLE_STATUSES);
+                counselorId, LocalDateTime.now(TimeConfig.DEFAULT_ZONE), AppointmentRepository.EXPIRABLE_STATUSES);
         return expireAll(overdue);
     }
 
@@ -46,7 +47,7 @@ public class AppointmentExpirationServiceImpl implements AppointmentExpirationSe
     @Transactional
     public int expireOverdueForStudent(Integer studentId) {
         List<Appointment> overdue = appointmentRepository.findOverdueForStudentByStatuses(
-                studentId, LocalDateTime.now(), AppointmentRepository.EXPIRABLE_STATUSES);
+                studentId, LocalDateTime.now(TimeConfig.DEFAULT_ZONE), AppointmentRepository.EXPIRABLE_STATUSES);
         return expireAll(overdue);
     }
 

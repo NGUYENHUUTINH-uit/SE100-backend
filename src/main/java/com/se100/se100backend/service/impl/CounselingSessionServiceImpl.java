@@ -1,6 +1,7 @@
 package com.se100.se100backend.service.impl;
 
-import com.se100.se100backend.dto.appointment.CounselorAppointmentResponse;
+
+import com.se100.se100backend.config.TimeConfig;import com.se100.se100backend.dto.appointment.CounselorAppointmentResponse;
 import com.se100.se100backend.dto.session.CounselingSessionDetailResponse;
 import com.se100.se100backend.dto.session.SaveSessionRequest;
 import com.se100.se100backend.dto.session.SessionNoteVersionResponse;
@@ -108,7 +109,7 @@ public class CounselingSessionServiceImpl implements CounselingSessionService {
                 throw new AppException(ErrorCode.APPOINTMENT_STATUS_INVALID,
                         "Chỉ có thể ghi phiên tham vấn cho lịch hẹn đã xác nhận hoặc đã hoàn thành");
             }
-            if (status == AppointmentStatus.CONFIRMED && LocalDateTime.now().isBefore(appointment.getStartTime())) {
+            if (status == AppointmentStatus.CONFIRMED && LocalDateTime.now(TimeConfig.DEFAULT_ZONE).isBefore(appointment.getStartTime())) {
                 throw new AppException(ErrorCode.APPOINTMENT_NOT_STARTED_YET);
             }
 
@@ -206,7 +207,7 @@ public class CounselingSessionServiceImpl implements CounselingSessionService {
         return supportProfileRepository.saveAndFlush(SupportProfile.builder()
                 .student(appointment.getStudent())
                 .assignedCounselor(counselor)
-                .receivedDate(LocalDate.now())
+                .receivedDate(LocalDate.now(TimeConfig.DEFAULT_ZONE))
                 .status(ProfileStatus.IN_PROGRESS)
                 .build());
     }

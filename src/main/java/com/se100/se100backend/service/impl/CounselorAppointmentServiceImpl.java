@@ -1,6 +1,7 @@
 package com.se100.se100backend.service.impl;
 
-import com.se100.se100backend.dto.appointment.CounselorAppointmentResponse;
+
+import com.se100.se100backend.config.TimeConfig;import com.se100.se100backend.dto.appointment.CounselorAppointmentResponse;
 import com.se100.se100backend.dto.appointment.CounselorAppointmentResponse.CounselorSummaryDto;
 import com.se100.se100backend.dto.appointment.CounselorAppointmentResponse.StudentSummaryDto;
 import com.se100.se100backend.dto.appointment.RejectAppointmentRequest;
@@ -66,14 +67,14 @@ public class CounselorAppointmentServiceImpl implements CounselorAppointmentServ
             throw new AppException(ErrorCode.APPOINTMENT_STATUS_INVALID,
                     "Chỉ có thể xác nhận lịch hẹn đang ở trạng thái chờ xác nhận");
         }
-        if (!appointment.getStartTime().isAfter(LocalDateTime.now())) {
+        if (!appointment.getStartTime().isAfter(LocalDateTime.now(TimeConfig.DEFAULT_ZONE))) {
             throw new AppException(ErrorCode.APPOINTMENT_TIME_INVALID,
                     "Lịch hẹn đã qua giờ, không thể xác nhận");
         }
 
         appointment.setStatus(AppointmentStatus.CONFIRMED);
         appointment.setConfirmedBy(counselor);
-        appointment.setConfirmedAt(LocalDateTime.now());
+        appointment.setConfirmedAt(LocalDateTime.now(TimeConfig.DEFAULT_ZONE));
 
         Appointment saved = saveWithConstraintTranslation(appointment);
         systemLogService.log(counselorUser, ACTION_CONFIRM, "Appointments", saved.getAppointmentId(), LogResult.SUCCESS, null);
@@ -91,7 +92,7 @@ public class CounselorAppointmentServiceImpl implements CounselorAppointmentServ
             throw new AppException(ErrorCode.APPOINTMENT_STATUS_INVALID,
                     "Chỉ có thể giữ lịch cũ khi lịch hẹn đang có đề nghị đổi lịch");
         }
-        if (!appointment.getStartTime().isAfter(LocalDateTime.now())) {
+        if (!appointment.getStartTime().isAfter(LocalDateTime.now(TimeConfig.DEFAULT_ZONE))) {
             throw new AppException(ErrorCode.APPOINTMENT_TIME_INVALID,
                     "Lịch hẹn này đã qua giờ, không thể giữ lại");
         }
@@ -100,7 +101,7 @@ public class CounselorAppointmentServiceImpl implements CounselorAppointmentServ
         appointment.setRescheduleNote(null);
         if (appointment.getConfirmedBy() == null) {
             appointment.setConfirmedBy(counselor);
-            appointment.setConfirmedAt(LocalDateTime.now());
+            appointment.setConfirmedAt(LocalDateTime.now(TimeConfig.DEFAULT_ZONE));
         }
 
         Appointment saved = saveWithConstraintTranslation(appointment);
@@ -123,7 +124,7 @@ public class CounselorAppointmentServiceImpl implements CounselorAppointmentServ
             throw new AppException(ErrorCode.APPOINTMENT_STATUS_INVALID,
                     "Không thể từ chối hoặc hủy lịch hẹn đã ở trạng thái kết thúc");
         }
-        if (!appointment.getStartTime().isAfter(LocalDateTime.now())) {
+        if (!appointment.getStartTime().isAfter(LocalDateTime.now(TimeConfig.DEFAULT_ZONE))) {
             throw new AppException(ErrorCode.CANNOT_CANCEL_PAST_APPOINTMENT);
         }
 
@@ -131,7 +132,7 @@ public class CounselorAppointmentServiceImpl implements CounselorAppointmentServ
         appointment.setStatus(AppointmentStatus.CANCELLED);
         appointment.setCancelledReason(trimmedReason);
         appointment.setCancelledBy(counselorUser);
-        appointment.setCancelledAt(LocalDateTime.now());
+        appointment.setCancelledAt(LocalDateTime.now(TimeConfig.DEFAULT_ZONE));
 
         Appointment saved = saveWithConstraintTranslation(appointment);
         systemLogService.log(counselorUser, ACTION_REJECT, "Appointments", saved.getAppointmentId(), LogResult.SUCCESS, trimmedReason);
@@ -149,7 +150,7 @@ public class CounselorAppointmentServiceImpl implements CounselorAppointmentServ
             throw new AppException(ErrorCode.APPOINTMENT_STATUS_INVALID,
                     "Chỉ lịch hẹn đã xác nhận mới có thể đánh dấu vắng mặt");
         }
-        if (LocalDateTime.now().isBefore(appointment.getStartTime())) {
+        if (LocalDateTime.now(TimeConfig.DEFAULT_ZONE).isBefore(appointment.getStartTime())) {
             throw new AppException(ErrorCode.APPOINTMENT_NOT_STARTED_YET);
         }
 
@@ -272,7 +273,7 @@ public class CounselorAppointmentServiceImpl implements CounselorAppointmentServ
         }
         return status == AppointmentStatus.CONFIRMED
                 && ap.getStartTime() != null
-                && !ap.getStartTime().isAfter(LocalDateTime.now());
+                && !ap.getStartTime().isAfter(LocalDateTime.now(TimeConfig.DEFAULT_ZONE));
     }
 
     static CounselorSummaryDto toCounselorSummary(Counselor counselor) {
