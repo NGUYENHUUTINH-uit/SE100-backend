@@ -27,11 +27,15 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 @Slf4j
 @Service
 public class SurveyServiceImpl implements SurveyService {
+
+    private static final Pattern LEGACY_SAMPLE_SUFFIX_PATTERN =
+            Pattern.compile("\\s*\\(Dữ liệu mẫu tham khảo\\)", Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
 
     private static final String TARGET_ENTITY = "Surveys";
     private static final String TARGET_RESULT_ENTITY = "Survey_Results";
@@ -543,10 +547,22 @@ public class SurveyServiceImpl implements SurveyService {
     private ScoringRulesDto parseScoringRules(String json) {
         if (json == null) return null;
         try {
-            return objectMapper.readValue(json, ScoringRulesDto.class);
+            ScoringRulesDto rules = objectMapper.readValue(json, ScoringRulesDto.class);
+            if (rules != null && rules.getThresholds() != null) {
+                for (ScoreThresholdDto threshold : rules.getThresholds()) {
+                    threshold.setLevel(sanitizeLegacySampleLabel(threshold.getLevel()));
+                    threshold.setDescription(sanitizeLegacySampleLabel(threshold.getDescription()));
+                }
+            }
+            return rules;
         } catch (JsonProcessingException e) {
             log.warn("Lỗi parse quy tắc tính điểm JSON: {}", e.getMessage());
             return null;
         }
+    }
+
+    private static String sanitizeLegacySampleLabel(String value) {
+        if (value == null) return null;
+        return LEGACY_SAMPLE_SUFFIX_PATTERN.matcher(value).replaceAll("").trim();
     }
 }
