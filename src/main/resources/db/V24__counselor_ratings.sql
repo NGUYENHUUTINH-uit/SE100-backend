@@ -11,7 +11,7 @@ CREATE TABLE IF NOT EXISTS "Counselor_Ratings" (
     "TargetID"    INT NOT NULL,
     "Stars"       INT NOT NULL CHECK ("Stars" BETWEEN 1 AND 5),
     "Comment"     TEXT,
-    "CreatedAt"   TIMESTAMP NOT NULL DEFAULT NOW(),
+    "CreatedAt"   TIMESTAMP NOT NULL DEFAULT LOCALTIMESTAMP,
     "UpdatedAt"   TIMESTAMP,
     "DeletedAt"   TIMESTAMP
 );

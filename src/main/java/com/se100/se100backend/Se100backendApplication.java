@@ -1,17 +1,30 @@
 package com.se100.se100backend;
 
 import io.github.cdimascio.dotenv.Dotenv;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
+import org.springframework.context.annotation.Bean;
+import org.springframework.data.auditing.DateTimeProvider;
 import org.springframework.data.jpa.repository.config.EnableJpaAuditing;
 import org.springframework.scheduling.annotation.EnableAsync;
 import org.springframework.scheduling.annotation.EnableScheduling;
 
+import java.time.LocalDateTime;
+import java.time.ZoneId;
+import java.util.Optional;
+
 @SpringBootApplication
-@EnableJpaAuditing
+@EnableJpaAuditing(dateTimeProviderRef = "appDateTimeProvider")
 @EnableScheduling
 @EnableAsync
 public class Se100backendApplication {
+
+	@Bean(name = "appDateTimeProvider")
+	DateTimeProvider appDateTimeProvider(@Value("${app.time-zone:Asia/Ho_Chi_Minh}") String configuredTimeZone) {
+		ZoneId zone = ZoneId.of(configuredTimeZone);
+		return () -> Optional.of(LocalDateTime.now(zone));
+	}
 
 	public static void main(String[] args) {
 		// Nạp các biến trong file .env vào System Properties trước khi Spring khởi động

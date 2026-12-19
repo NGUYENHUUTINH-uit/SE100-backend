@@ -7,7 +7,7 @@ CREATE TABLE IF NOT EXISTS "User_Avatars" (
     "UserID"      INT PRIMARY KEY REFERENCES "Users"("UserID"),
     "ImageData"   BYTEA NOT NULL,
     "ContentType" VARCHAR(50) NOT NULL,
-    "UpdatedAt"   TIMESTAMP NOT NULL DEFAULT NOW()
+    "UpdatedAt"   TIMESTAMP NOT NULL DEFAULT LOCALTIMESTAMP
 );
 
 COMMIT;
