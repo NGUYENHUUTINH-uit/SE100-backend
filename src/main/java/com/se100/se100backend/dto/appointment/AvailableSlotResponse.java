@@ -18,7 +18,11 @@ public class AvailableSlotResponse {
     Integer availabilityId;
     Integer counselorId;
     String counselorName;
+    String counselorAvatarUrl;
     String specialization;
+    Boolean assignedToCurrentStudent;
+    Double averageRating;
+    Long ratingCount;
     LocalDateTime startTime;
     LocalDateTime endTime;
     String location;

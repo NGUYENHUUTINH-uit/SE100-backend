@@ -66,10 +66,10 @@ class StudentNotificationServiceImplTest {
                 .readAt(LocalDateTime.of(2026, 12, 3, 10, 0))
                 .build();
 
-        when(notificationRepository.findTop20ByRecipientUserUserIdAndTypeOrderByCreatedAtDescNotificationIdDesc(
-                201, NotificationType.APPOINTMENT)).thenReturn(List.of(unread, read));
-        when(notificationRepository.countByRecipientUserUserIdAndTypeAndReadAtIsNull(
-                201, NotificationType.APPOINTMENT)).thenReturn(1L);
+        when(notificationRepository.findTop20ByRecipientUserUserIdAndTypeInOrderByCreatedAtDescNotificationIdDesc(
+                eq(201), any())).thenReturn(List.of(unread, read));
+        when(notificationRepository.countByRecipientUserUserIdAndTypeInAndReadAtIsNull(
+                eq(201), any())).thenReturn(1L);
 
         StudentNotificationsResponse resp = service.listMyNotifications(studentUser);
 
@@ -91,8 +91,8 @@ class StudentNotificationServiceImplTest {
                 .body("Body")
                 .status(NotificationStatus.SENT)
                 .build();
-        when(notificationRepository.findByNotificationIdAndRecipientUserUserIdAndType(
-                11, 201, NotificationType.APPOINTMENT)).thenReturn(Optional.of(unread));
+        when(notificationRepository.findByNotificationIdAndRecipientUserUserIdAndTypeIn(
+                eq(11), eq(201), any())).thenReturn(Optional.of(unread));
         when(notificationRepository.saveAndFlush(any())).thenAnswer(inv -> inv.getArgument(0));
 
         StudentNotificationItemResponse resp = service.markAsRead(studentUser, 11);
@@ -103,8 +103,8 @@ class StudentNotificationServiceImplTest {
 
     @Test
     void markAsRead_notOwnedOrMissing_throwsNotificationNotFound() {
-        when(notificationRepository.findByNotificationIdAndRecipientUserUserIdAndType(
-                99, 201, NotificationType.APPOINTMENT)).thenReturn(Optional.empty());
+        when(notificationRepository.findByNotificationIdAndRecipientUserUserIdAndTypeIn(
+                eq(99), eq(201), any())).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> service.markAsRead(studentUser, 99))
                 .isInstanceOf(AppException.class)
@@ -116,6 +116,6 @@ class StudentNotificationServiceImplTest {
     void markAllAsRead_delegatesToRepository() {
         service.markAllAsRead(studentUser);
 
-        verify(notificationRepository).markAllAsRead(eq(201), eq(NotificationType.APPOINTMENT), any(LocalDateTime.class));
+        verify(notificationRepository).markAllAsReadByTypes(eq(201), any(), any(LocalDateTime.class));
     }
 }

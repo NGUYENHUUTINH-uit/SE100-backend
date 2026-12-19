@@ -41,6 +41,29 @@ public class SurveyController {
                         .build());
     }
 
+    @Operation(summary = "Chỉnh sửa bộ khảo sát bản nháp (Admin / Chuyên viên)",
+            description = "Chỉ cho phép chỉnh sửa bộ khảo sát chưa được phê duyệt.")
+    @PutMapping("/{surveyId}")
+    @PreAuthorize("hasAnyRole('ADMIN', 'COUNSELOR')")
+    public ResponseEntity<ApiResponse<SurveyResponse>> updateSurvey(
+            @AuthenticationPrincipal User user,
+            @PathVariable Integer surveyId,
+            @Valid @RequestBody CreateSurveyRequest request) {
+        SurveyResponse response = surveyService.updateSurvey(user, surveyId, request);
+        return ResponseEntity.ok(ApiResponse.success("Đã cập nhật bộ khảo sát bản nháp", response));
+    }
+
+    @Operation(summary = "Xóa mềm bộ khảo sát (Admin / Chuyên viên)",
+            description = "Không cho phép xóa bộ khảo sát đang kích hoạt.")
+    @DeleteMapping("/{surveyId}")
+    @PreAuthorize("hasAnyRole('ADMIN', 'COUNSELOR')")
+    public ResponseEntity<ApiResponse<Void>> deleteSurvey(
+            @AuthenticationPrincipal User user,
+            @PathVariable Integer surveyId) {
+        surveyService.deleteSurvey(user, surveyId);
+        return ResponseEntity.ok(ApiResponse.success("Đã xóa bộ khảo sát", null));
+    }
+
     @Operation(summary = "Phê duyệt bộ khảo sát (CHỈ Chuyên viên tâm lý)",
             description = "Quyết định số 4: Chỉ Chuyên viên tâm lý có thẩm quyền phê duyệt bộ khảo sát.")
     @PutMapping("/{surveyId}/approve")
@@ -52,15 +75,26 @@ public class SurveyController {
         return ResponseEntity.ok(ApiResponse.success("Đã phê duyệt bộ khảo sát thành công", response));
     }
 
-    @Operation(summary = "Kích hoạt phiên bản hoạt động chính thức (Admin / Chuyên viên)",
-            description = "Chỉ kích hoạt được khi bộ đề đã được phê duyệt. Tự động tắt kích hoạt các phiên bản cũ.")
+    @Operation(summary = "Kích hoạt bộ khảo sát duy nhất toàn hệ thống (CHỈ Quản trị viên)",
+            description = "Phương án A: Chỉ Quản trị viên có quyền kích hoạt bộ đã duyệt. Tự động tắt kích hoạt bộ khác đang hoạt động.")
     @PutMapping("/{surveyId}/activate")
-    @PreAuthorize("hasAnyRole('ADMIN', 'COUNSELOR')")
+    @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<ApiResponse<SurveyResponse>> activateSurvey(
             @AuthenticationPrincipal User user,
             @PathVariable Integer surveyId) {
         SurveyResponse response = surveyService.activateSurvey(user, surveyId);
-        return ResponseEntity.ok(ApiResponse.success("Đã kích hoạt phiên bản bộ khảo sát", response));
+        return ResponseEntity.ok(ApiResponse.success("Đã kích hoạt bộ khảo sát", response));
+    }
+
+    @Operation(summary = "Tắt kích hoạt bộ khảo sát (CHỈ Quản trị viên)",
+            description = "Phương án A: Chỉ Quản trị viên có quyền tắt kích hoạt bộ khảo sát.")
+    @PutMapping("/{surveyId}/deactivate")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<ApiResponse<SurveyResponse>> deactivateSurvey(
+            @AuthenticationPrincipal User user,
+            @PathVariable Integer surveyId) {
+        SurveyResponse response = surveyService.deactivateSurvey(user, surveyId);
+        return ResponseEntity.ok(ApiResponse.success("Đã tắt kích hoạt bộ khảo sát", response));
     }
 
     @Operation(summary = "Danh sách toàn bộ các bộ khảo sát (Admin / Chuyên viên)",

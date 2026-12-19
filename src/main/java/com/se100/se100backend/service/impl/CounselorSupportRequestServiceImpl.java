@@ -3,22 +3,34 @@ package com.se100.se100backend.service.impl;
 
 import com.se100.se100backend.config.TimeConfig;import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.se100.se100backend.dto.appointment.CounselorAppointmentResponse;
+import com.se100.se100backend.dto.support.CloseSupportRequestDto;
 import com.se100.se100backend.dto.support.CounselorSupportRequestResponse;
+import com.se100.se100backend.dto.support.ScheduleFromRequestDto;
 import com.se100.se100backend.dto.survey.ScoreThresholdDto;
 import com.se100.se100backend.dto.survey.ScoringRulesDto;
+import com.se100.se100backend.entity.Appointment;
 import com.se100.se100backend.entity.Counselor;
+import com.se100.se100backend.entity.CounselorAvailability;
 import com.se100.se100backend.entity.RequestAction;
+import com.se100.se100backend.entity.SupportProfile;
 import com.se100.se100backend.entity.SupportRequest;
 import com.se100.se100backend.entity.Survey;
 import com.se100.se100backend.entity.SurveyResult;
 import com.se100.se100backend.entity.User;
+import com.se100.se100backend.enums.AppointmentStatus;
 import com.se100.se100backend.enums.IssueGroup;
 import com.se100.se100backend.enums.LogResult;
+import com.se100.se100backend.enums.ProfileStatus;
 import com.se100.se100backend.enums.RequestSource;
 import com.se100.se100backend.enums.RequestStatus;
 import com.se100.se100backend.enums.SurveyResultStatus;
+import com.se100.se100backend.event.AppointmentStatusChangedEvent;
+import com.se100.se100backend.event.SupportRequestUpdatedEvent;
 import com.se100.se100backend.exception.AppException;
 import com.se100.se100backend.exception.ErrorCode;
+import com.se100.se100backend.repository.AppointmentRepository;
+import com.se100.se100backend.repository.CounselorAvailabilityRepository;
 import com.se100.se100backend.repository.CounselorRepository;
 import com.se100.se100backend.repository.RequestActionRepository;
 import com.se100.se100backend.repository.SupportProfileRepository;
@@ -26,17 +38,23 @@ import com.se100.se100backend.repository.SupportRequestRepository;
 import com.se100.se100backend.repository.SurveyResultRepository;
 import com.se100.se100backend.service.CounselorSupportRequestService;
 import com.se100.se100backend.service.SystemLogService;
+import com.se100.se100backend.service.UserAvatarService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.text.Normalizer;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -47,8 +65,13 @@ import java.util.stream.Collectors;
 public class CounselorSupportRequestServiceImpl implements CounselorSupportRequestService {
 
     private static final Pattern DIACRITICS_PATTERN = Pattern.compile("\\p{M}+");
+    private static final DateTimeFormatter TIME_DATE_FMT = DateTimeFormatter.ofPattern("HH:mm 'ngày' dd/MM/yyyy");
     private static final String ACTION_ACKNOWLEDGED = "ACKNOWLEDGED";
+    private static final String ACTION_CLOSED = "CLOSED";
+    private static final String ACTION_SCHEDULED = "SCHEDULED";
     private static final String LOG_ACTION_ACKNOWLEDGE = "ACKNOWLEDGE_SUPPORT_REQUEST";
+    private static final String LOG_ACTION_CLOSE = "CLOSE_SUPPORT_REQUEST";
+    private static final String LOG_ACTION_SCHEDULE = "SCHEDULE_FROM_SUPPORT_REQUEST";
     private static final String TARGET_ENTITY = "SupportRequest";
 
     private final SupportRequestRepository supportRequestRepository;
@@ -56,8 +79,17 @@ public class CounselorSupportRequestServiceImpl implements CounselorSupportReque
     private final SupportProfileRepository supportProfileRepository;
     private final SurveyResultRepository surveyResultRepository;
     private final RequestActionRepository requestActionRepository;
+    private final CounselorAvailabilityRepository counselorAvailabilityRepository;
+    private final AppointmentRepository appointmentRepository;
+    private final ApplicationEventPublisher eventPublisher;
     private final SystemLogService systemLogService;
     private final ObjectMapper objectMapper;
+    private UserAvatarService userAvatarService;
+
+    @Autowired(required = false)
+    public void setUserAvatarService(UserAvatarService userAvatarService) {
+        this.userAvatarService = userAvatarService;
+    }
 
     @Override
     @Transactional(readOnly = true)
@@ -96,8 +128,18 @@ public class CounselorSupportRequestServiceImpl implements CounselorSupportReque
             }
         }
 
+        Map<Integer, String> avatars = userAvatarService != null
+                ? userAvatarService.resolveAvatarUrls(studentIds)
+                : Map.of();
+
         return filtered.stream()
-                .map(r -> toResponse(r, latestSurveyByStudent.get(r.getStudent().getStudentId())))
+                .map(r -> CounselorSupportRequestResponse.from(
+                        r, toLatestSurveySummary(latestSurveyByStudent.get(r.getStudent().getStudentId()))))
+                .peek(dto -> {
+                    if (dto.getStudent() != null) {
+                        dto.getStudent().setAvatarUrl(avatars.get(dto.getStudent().getStudentId()));
+                    }
+                })
                 .toList();
     }
 
@@ -198,11 +240,191 @@ public class CounselorSupportRequestServiceImpl implements CounselorSupportReque
         log.info("Chuyên viên counselorId={} đã tiếp nhận yêu cầu hỗ trợ requestId={}, requestCode={}",
                 counselor.getCounselorId(), saved.getRequestId(), saved.getRequestCode());
 
+        eventPublisher.publishEvent(new SupportRequestUpdatedEvent(
+                saved.getRequestId(),
+                saved.getRequestCode(),
+                saved.getStudent().getStudentId(),
+                SupportRequestUpdatedEvent.Action.ACKNOWLEDGED,
+                counselor.getFullName(),
+                null
+        ));
+
         SurveyResult latestSurvey = surveyResultRepository
                 .findFirstByStudent_StudentIdAndDeletedAtIsNullOrderByCreatedAtDesc(saved.getStudent().getStudentId())
                 .orElse(null);
 
         return toResponse(saved, latestSurvey);
+    }
+
+    @Override
+    @Transactional
+    public CounselorSupportRequestResponse closeRequest(User counselorUser, Integer requestId, CloseSupportRequestDto dto) {
+        Counselor counselor = requireCounselor(counselorUser);
+        SupportRequest request = supportRequestRepository.findByIdForUpdate(requestId)
+                .filter(r -> r.getSource() == RequestSource.NORMAL)
+                .orElseThrow(() -> new AppException(ErrorCode.REQUEST_NOT_FOUND));
+
+        ensureAssignedAndOpen(counselor, request);
+
+        String resolutionNote = dto.getResolutionNote() != null ? dto.getResolutionNote().trim() : "";
+        if (resolutionNote.isEmpty()) {
+            throw new AppException(ErrorCode.INVALID_REQUEST, "Nội dung phản hồi hoàn tất không được để trống");
+        }
+
+        // Bắt buộc ghi Request_Actions trước khi chuyển CLOSED để thỏa trigger PostgreSQL fn_request_not_closed()
+        requestActionRepository.saveAndFlush(RequestAction.builder()
+                .request(request)
+                .actionType(ACTION_CLOSED)
+                .note("Chuyên viên " + counselor.getFullName() + " phản hồi và hoàn tất yêu cầu")
+                .performedBy(counselor)
+                .build());
+
+        LocalDateTime now = LocalDateTime.now(TimeConfig.DEFAULT_ZONE);
+        request.setStatus(RequestStatus.CLOSED);
+        request.setClosedBy(counselor);
+        request.setClosedAt(now);
+        request.setResolutionNote(resolutionNote);
+
+        SupportRequest saved = supportRequestRepository.saveAndFlush(request);
+
+        systemLogService.log(
+                counselorUser,
+                LOG_ACTION_CLOSE,
+                TARGET_ENTITY,
+                saved.getRequestId(),
+                LogResult.SUCCESS,
+                "Hoàn tất yêu cầu " + saved.getRequestCode()
+        );
+
+        eventPublisher.publishEvent(new SupportRequestUpdatedEvent(
+                saved.getRequestId(),
+                saved.getRequestCode(),
+                saved.getStudent().getStudentId(),
+                SupportRequestUpdatedEvent.Action.CLOSED,
+                counselor.getFullName(),
+                resolutionNote
+        ));
+
+        SurveyResult latestSurvey = surveyResultRepository
+                .findFirstByStudent_StudentIdAndDeletedAtIsNullOrderByCreatedAtDesc(saved.getStudent().getStudentId())
+                .orElse(null);
+        return toResponse(saved, latestSurvey);
+    }
+
+    @Override
+    @Transactional
+    public CounselorAppointmentResponse scheduleFromRequest(User counselorUser, Integer requestId, ScheduleFromRequestDto dto) {
+        Counselor counselor = requireCounselor(counselorUser);
+        SupportRequest request = supportRequestRepository.findByIdForUpdate(requestId)
+                .filter(r -> r.getSource() == RequestSource.NORMAL)
+                .orElseThrow(() -> new AppException(ErrorCode.REQUEST_NOT_FOUND));
+
+        ensureAssignedAndOpen(counselor, request);
+
+        LocalDateTime now = LocalDateTime.now(TimeConfig.DEFAULT_ZONE);
+        CounselorAvailability slot = counselorAvailabilityRepository.findById(dto.getAvailabilityId())
+                .filter(a -> a.getDeletedAt() == null)
+                .filter(a -> a.getCounselor() != null && counselor.getCounselorId().equals(a.getCounselor().getCounselorId()))
+                .orElseThrow(() -> new AppException(ErrorCode.AVAILABILITY_NOT_FOUND));
+
+        if (!slot.getStartTime().isAfter(now)) {
+            throw new AppException(ErrorCode.APPOINTMENT_TIME_INVALID);
+        }
+        if (!counselorAvailabilityRepository.findBookedIds(List.of(slot.getAvailabilityId())).isEmpty()) {
+            throw new AppException(ErrorCode.SLOT_ALREADY_BOOKED);
+        }
+        Integer studentId = request.getStudent().getStudentId();
+        if (appointmentRepository.existsStudentOverlap(
+                studentId, slot.getStartTime(), slot.getEndTime(), AppointmentRepository.ACTIVE_STATUSES)) {
+            throw new AppException(ErrorCode.STUDENT_APPOINTMENT_OVERLAP);
+        }
+
+        SupportProfile profile = resolveOrCreateProfile(request, counselor);
+        if (request.getProfile() == null) {
+            request.setProfile(profile);
+        }
+
+        String extraNote = (dto.getNote() != null && !dto.getNote().isBlank()) ? dto.getNote().trim() : null;
+        String reason = "Từ yêu cầu " + request.getRequestCode() + (extraNote != null ? ": " + extraNote : "");
+
+        // Bắt buộc insert PENDING trước rồi mới chuyển CONFIRMED để thỏa trigger fn_appointment_rules()
+        Appointment appointment = appointmentRepository.saveAndFlush(Appointment.builder()
+                .student(request.getStudent())
+                .counselor(counselor)
+                .availability(slot)
+                .profile(profile)
+                .startTime(slot.getStartTime())
+                .endTime(slot.getEndTime())
+                .status(AppointmentStatus.PENDING)
+                .location(slot.getLocation())
+                .reason(reason)
+                .build());
+
+        appointment.setStatus(AppointmentStatus.CONFIRMED);
+        appointment.setConfirmedBy(counselor);
+        appointment.setConfirmedAt(now);
+        appointment = appointmentRepository.saveAndFlush(appointment);
+
+        // Bắt buộc ghi Request_Actions trước khi chuyển CLOSED để thỏa trigger PostgreSQL fn_request_not_closed()
+        requestActionRepository.saveAndFlush(RequestAction.builder()
+                .request(request)
+                .actionType(ACTION_SCHEDULED)
+                .note("Đặt lịch hẹn #" + appointment.getAppointmentId() + " và hoàn tất yêu cầu")
+                .performedBy(counselor)
+                .build());
+
+        String resolutionNote = "Đã đặt lịch hẹn tham vấn lúc " + slot.getStartTime().format(TIME_DATE_FMT)
+                + (extraNote != null ? ". Ghi chú: " + extraNote : "");
+        request.setStatus(RequestStatus.CLOSED);
+        request.setClosedBy(counselor);
+        request.setClosedAt(now);
+        request.setResolutionNote(resolutionNote);
+        SupportRequest savedRequest = supportRequestRepository.saveAndFlush(request);
+
+        systemLogService.log(
+                counselorUser,
+                LOG_ACTION_SCHEDULE,
+                TARGET_ENTITY,
+                savedRequest.getRequestId(),
+                LogResult.SUCCESS,
+                "Đặt lịch hẹn CONFIRMED #" + appointment.getAppointmentId() + " từ yêu cầu " + savedRequest.getRequestCode()
+        );
+
+        eventPublisher.publishEvent(new AppointmentStatusChangedEvent(
+                appointment.getAppointmentId(),
+                studentId,
+                AppointmentStatusChangedEvent.Action.CONFIRMED,
+                appointment.getStartTime()
+        ));
+
+        return CounselorAppointmentServiceImpl.toResponse(appointment, counselor.getCounselorId());
+    }
+
+    private void ensureAssignedAndOpen(Counselor counselor, SupportRequest request) {
+        if (request.getStatus() == RequestStatus.CLOSED) {
+            throw new AppException(ErrorCode.EVENT_ALREADY_CLOSED);
+        }
+        if (request.getAssignedTo() == null
+                || !counselor.getCounselorId().equals(request.getAssignedTo().getCounselorId())) {
+            throw new AppException(ErrorCode.SOS_NOT_ASSIGNEE, "Chỉ chuyên viên đang phụ trách yêu cầu này mới được thực hiện thao tác");
+        }
+    }
+
+    private SupportProfile resolveOrCreateProfile(SupportRequest request, Counselor counselor) {
+        if (request.getProfile() != null) {
+            return request.getProfile();
+        }
+        Optional<SupportProfile> activeOpt = supportProfileRepository.findFirstActiveByStudentId(
+                request.getStudent().getStudentId());
+        if (activeOpt.isPresent()) {
+            return activeOpt.get();
+        }
+        return supportProfileRepository.saveAndFlush(SupportProfile.builder()
+                .student(request.getStudent())
+                .assignedCounselor(counselor)
+                .receivedDate(LocalDate.now(TimeConfig.DEFAULT_ZONE))
+                .status(ProfileStatus.IN_PROGRESS)
+                .build());
     }
 
     private Counselor requireCounselor(User counselorUser) {
@@ -275,7 +497,11 @@ public class CounselorSupportRequestServiceImpl implements CounselorSupportReque
     }
 
     private CounselorSupportRequestResponse toResponse(SupportRequest request, SurveyResult latestSurvey) {
-        return CounselorSupportRequestResponse.from(request, toLatestSurveySummary(latestSurvey));
+        CounselorSupportRequestResponse dto = CounselorSupportRequestResponse.from(request, toLatestSurveySummary(latestSurvey));
+        if (userAvatarService != null && dto.getStudent() != null && dto.getStudent().getStudentId() != null) {
+            dto.getStudent().setAvatarUrl(userAvatarService.resolveAvatarUrl(dto.getStudent().getStudentId()));
+        }
+        return dto;
     }
 
     private CounselorSupportRequestResponse.LatestSurveySummaryDto toLatestSurveySummary(SurveyResult sr) {

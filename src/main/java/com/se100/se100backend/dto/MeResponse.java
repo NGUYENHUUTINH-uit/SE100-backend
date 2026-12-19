@@ -19,6 +19,7 @@ public class MeResponse {
     UserRole role;
     UserStatus status;
     String fullName;
+    String avatarUrl;
 
     // Chỉ có với COUNSELOR
     String specialization;

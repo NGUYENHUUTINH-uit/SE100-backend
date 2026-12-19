@@ -55,6 +55,10 @@ public class CounselingSession extends CreatedEntity {
     @Column(name = "\"DeletedAt\"")
     LocalDateTime deletedAt;
 
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "\"FollowUpAppointmentID\"")
+    Appointment followUpAppointment;
+
     @Builder.Default
     @OneToMany(mappedBy = "session")
     @OrderBy("version DESC")

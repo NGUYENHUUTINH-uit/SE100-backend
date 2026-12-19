@@ -98,11 +98,19 @@ public enum ErrorCode {
     SURVEY_ACTIVE_VERSION_CONFLICT(6009, "Chỉ có thể kích hoạt bộ khảo sát đã được phê duyệt", HttpStatus.BAD_REQUEST),
     SURVEY_RESULT_NOT_FOUND(6010, "Không tìm thấy kết quả khảo sát", HttpStatus.NOT_FOUND),
     SURVEY_RESULT_ACCESS_DENIED(6011, "Chỉ chuyên viên được phân công hồ sơ của sinh viên mới xem được kết quả khảo sát", HttpStatus.FORBIDDEN),
+    ADMIN_ONLY_ACTIVATE(6012, "Chỉ quản trị viên mới có quyền kích hoạt hoặc tắt kích hoạt bộ khảo sát", HttpStatus.FORBIDDEN),
+    SURVEY_EDIT_APPROVED_FORBIDDEN(6013, "Không thể chỉnh sửa bộ khảo sát đã được phê duyệt, vui lòng nhân bản sang phiên bản mới", HttpStatus.BAD_REQUEST),
+    SURVEY_DELETE_ACTIVE_FORBIDDEN(6014, "Không thể xóa bộ khảo sát đang kích hoạt, vui lòng tắt kích hoạt hoặc chuyển sang bộ khác trước", HttpStatus.BAD_REQUEST),
 
     // Lỗi Báo cáo & Thống kê (70xx) - SE1-45, SE1-46
     REPORT_PERIOD_INVALID(7001, "Khoảng thời gian báo cáo không hợp lệ: ngày kết thúc phải lớn hơn hoặc bằng ngày bắt đầu", HttpStatus.BAD_REQUEST),
     REPORT_TYPE_UNSUPPORTED(7002, "Loại báo cáo này chưa được hỗ trợ", HttpStatus.BAD_REQUEST),
-    REPORT_PERIOD_TOO_LARGE(7003, "Khoảng thời gian báo cáo tối đa là 36 tháng", HttpStatus.BAD_REQUEST);
+    REPORT_PERIOD_TOO_LARGE(7003, "Khoảng thời gian báo cáo tối đa là 36 tháng", HttpStatus.BAD_REQUEST),
+
+    // Lỗi Đánh giá chuyên viên & Ảnh đại diện (80xx)
+    RATING_NOT_ELIGIBLE(8001, "Mục này chưa đủ điều kiện để đánh giá chuyên viên", HttpStatus.BAD_REQUEST),
+    RATING_ALREADY_SUBMITTED(8002, "Bạn đã đánh giá mục này trước đó", HttpStatus.CONFLICT),
+    AVATAR_INVALID(8003, "Ảnh đại diện không hợp lệ (chỉ hỗ trợ ảnh JPEG/PNG/WebP tối đa 5MB)", HttpStatus.BAD_REQUEST);
 
     private final int code;
     private final String message;

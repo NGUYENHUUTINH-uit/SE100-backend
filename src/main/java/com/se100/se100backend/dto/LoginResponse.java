@@ -24,6 +24,7 @@ public class LoginResponse {
     String fullName;
     String studentCode;
     UserRole role;
+    String avatarUrl;
 
     // ---------- Chỉ có với STUDENT ----------
 
@@ -40,7 +41,7 @@ public class LoginResponse {
 
     public LoginResponse(String accessToken, String tokenType, Long expiresIn, String refreshToken,
                          Integer userId, String username, String fullName, String studentCode,
-                         UserRole role, Boolean emailVerified, List<ConsentScope> missingConsents,
+                         UserRole role, String avatarUrl, Boolean emailVerified, List<ConsentScope> missingConsents,
                          List<LinkedStudentResponse> linkedStudents) {
         this.accessToken = accessToken;
         this.tokenType = tokenType;
@@ -51,9 +52,18 @@ public class LoginResponse {
         this.fullName = fullName;
         this.studentCode = studentCode;
         this.role = role;
+        this.avatarUrl = avatarUrl;
         this.emailVerified = emailVerified;
         this.missingConsents = missingConsents;
         this.linkedStudents = linkedStudents;
+    }
+
+    public LoginResponse(String accessToken, String tokenType, Long expiresIn, String refreshToken,
+                         Integer userId, String username, String fullName, String studentCode,
+                         UserRole role, Boolean emailVerified, List<ConsentScope> missingConsents,
+                         List<LinkedStudentResponse> linkedStudents) {
+        this(accessToken, tokenType, expiresIn, refreshToken, userId, username, fullName, studentCode,
+                role, null, emailVerified, missingConsents, linkedStudents);
     }
 
     public LoginResponse(String accessToken, String tokenType, Integer userId, String username, UserRole role, String fullName, String studentCode) {

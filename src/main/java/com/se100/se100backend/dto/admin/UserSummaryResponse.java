@@ -17,6 +17,7 @@ public class UserSummaryResponse {
     Integer userId;
     String username;
     String fullName;
+    String avatarUrl;
     UserRole role;
     UserStatus status;
     LocalDateTime createdAt;

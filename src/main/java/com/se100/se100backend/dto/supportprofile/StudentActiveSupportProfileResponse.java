@@ -12,6 +12,7 @@ public class StudentActiveSupportProfileResponse {
     boolean hasActiveProfile;
     Integer profileId;
     String counselorName;
+    String counselorAvatarUrl;
     String assignedDate;
     String status;
     String summary;

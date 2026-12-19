@@ -3,21 +3,25 @@ package com.se100.se100backend.service.impl;
 
 import com.se100.se100backend.config.TimeConfig;import com.se100.se100backend.dto.support.CreateSupportRequest;
 import com.se100.se100backend.dto.support.SupportRequestResponse;
+import com.se100.se100backend.entity.CounselorRating;
 import com.se100.se100backend.entity.Student;
 import com.se100.se100backend.entity.SupportRequest;
 import com.se100.se100backend.entity.User;
 import com.se100.se100backend.enums.LogResult;
+import com.se100.se100backend.enums.RatingTargetType;
 import com.se100.se100backend.enums.RequestSource;
 import com.se100.se100backend.enums.RequestStatus;
 import com.se100.se100backend.enums.SeverityLevel;
 import com.se100.se100backend.exception.AppException;
 import com.se100.se100backend.exception.ErrorCode;
+import com.se100.se100backend.repository.CounselorRatingRepository;
 import com.se100.se100backend.repository.StudentRepository;
 import com.se100.se100backend.repository.SupportRequestRepository;
 import com.se100.se100backend.service.SupportRequestService;
 import com.se100.se100backend.service.SystemLogService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -25,7 +29,9 @@ import org.springframework.transaction.annotation.Transactional;
 import java.security.SecureRandom;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 @Slf4j
 @Service
@@ -35,6 +41,12 @@ public class SupportRequestServiceImpl implements SupportRequestService {
     private final SupportRequestRepository supportRequestRepository;
     private final StudentRepository studentRepository;
     private final SystemLogService systemLogService;
+    private CounselorRatingRepository counselorRatingRepository;
+
+    @Autowired(required = false)
+    public void setCounselorRatingRepository(CounselorRatingRepository counselorRatingRepository) {
+        this.counselorRatingRepository = counselorRatingRepository;
+    }
 
     static final String LOG_ACTION_CREATE = "CREATE_SUPPORT_REQUEST";
 
@@ -101,10 +113,48 @@ public class SupportRequestServiceImpl implements SupportRequestService {
         Student student = studentRepository.findById(studentUser.getUserId())
                 .orElseThrow(() -> new AppException(ErrorCode.USER_NOT_EXISTED));
 
-        return supportRequestRepository.findAllByStudentAndDeletedAtIsNullOrderByCreatedAtDesc(student)
-                .stream()
-                .map(SupportRequestResponse::from)
-                .toList();
+        List<SupportRequest> requests = supportRequestRepository.findAllByStudentAndDeletedAtIsNullOrderByCreatedAtDesc(student);
+        Map<Integer, CounselorRating> normalRatings = new HashMap<>();
+        Map<Integer, CounselorRating> sosRatings = new HashMap<>();
+
+        if (counselorRatingRepository != null && !requests.isEmpty()) {
+            List<Integer> normalIds = requests.stream()
+                    .filter(r -> r.getSource() == RequestSource.NORMAL)
+                    .map(SupportRequest::getRequestId).toList();
+            List<Integer> sosIds = requests.stream()
+                    .filter(r -> r.getSource() == RequestSource.STUDENT_SOS)
+                    .map(SupportRequest::getRequestId).toList();
+            if (!normalIds.isEmpty()) {
+                for (CounselorRating cr : counselorRatingRepository.findByStudentAndTargets(
+                        student.getStudentId(), RatingTargetType.SUPPORT_REQUEST, normalIds)) {
+                    normalRatings.put(cr.getTargetId(), cr);
+                }
+            }
+            if (!sosIds.isEmpty()) {
+                for (CounselorRating cr : counselorRatingRepository.findByStudentAndTargets(
+                        student.getStudentId(), RatingTargetType.SOS, sosIds)) {
+                    sosRatings.put(cr.getTargetId(), cr);
+                }
+            }
+        }
+
+        return requests.stream().map(r -> {
+            SupportRequestResponse dto = SupportRequestResponse.from(r);
+            boolean isNormal = r.getSource() == RequestSource.NORMAL;
+            boolean isStudentSos = r.getSource() == RequestSource.STUDENT_SOS;
+            CounselorRating rating = isStudentSos
+                    ? sosRatings.get(r.getRequestId())
+                    : isNormal ? normalRatings.get(r.getRequestId()) : null;
+            boolean eligible = r.getStatus() == RequestStatus.CLOSED
+                    && r.getAssignedTo() != null
+                    && (isNormal || (isStudentSos && !Boolean.TRUE.equals(r.getIsFalseSos())));
+            dto.setCanRate(eligible && rating == null);
+            if (rating != null) {
+                dto.setMyRatingStars(rating.getStars());
+                dto.setMyRatingComment(rating.getComment());
+            }
+            return dto;
+        }).toList();
     }
 
     private String generateRequestCode() {

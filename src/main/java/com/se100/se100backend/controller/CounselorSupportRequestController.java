@@ -1,13 +1,17 @@
 package com.se100.se100backend.controller;
 
 import com.se100.se100backend.dto.ApiResponse;
+import com.se100.se100backend.dto.appointment.CounselorAppointmentResponse;
+import com.se100.se100backend.dto.support.CloseSupportRequestDto;
 import com.se100.se100backend.dto.support.CounselorSupportRequestResponse;
+import com.se100.se100backend.dto.support.ScheduleFromRequestDto;
 import com.se100.se100backend.entity.User;
 import com.se100.se100backend.enums.IssueGroup;
 import com.se100.se100backend.enums.RequestStatus;
 import com.se100.se100backend.service.CounselorSupportRequestService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -68,5 +72,35 @@ public class CounselorSupportRequestController {
         CounselorSupportRequestResponse response = counselorSupportRequestService
                 .acknowledgeRequest(user, requestId);
         return ResponseEntity.ok(ApiResponse.success("Đã tiếp nhận yêu cầu hỗ trợ thành công", response));
+    }
+
+    @Operation(
+            summary = "Phản hồi và đóng hoàn tất yêu cầu hỗ trợ thông thường",
+            description = "Chỉ chuyên viên đang phụ trách mới được đóng yêu cầu NORMAL kèm nội dung phản hồi."
+    )
+    @PostMapping("/{requestId}/close")
+    public ResponseEntity<ApiResponse<CounselorSupportRequestResponse>> close(
+            @AuthenticationPrincipal User user,
+            @PathVariable Integer requestId,
+            @Valid @RequestBody CloseSupportRequestDto dto
+    ) {
+        CounselorSupportRequestResponse response = counselorSupportRequestService
+                .closeRequest(user, requestId, dto);
+        return ResponseEntity.ok(ApiResponse.success("Đã phản hồi và hoàn tất yêu cầu hỗ trợ", response));
+    }
+
+    @Operation(
+            summary = "Đặt lịch hẹn tham vấn CONFIRMED trực tiếp từ yêu cầu hỗ trợ",
+            description = "Tạo/gắn hồ sơ hỗ trợ đang hoạt động, đặt lịch hẹn ở trạng thái CONFIRMED và hoàn tất yêu cầu NORMAL."
+    )
+    @PostMapping("/{requestId}/schedule")
+    public ResponseEntity<ApiResponse<CounselorAppointmentResponse>> schedule(
+            @AuthenticationPrincipal User user,
+            @PathVariable Integer requestId,
+            @Valid @RequestBody ScheduleFromRequestDto dto
+    ) {
+        CounselorAppointmentResponse response = counselorSupportRequestService
+                .scheduleFromRequest(user, requestId, dto);
+        return ResponseEntity.ok(ApiResponse.success("Đã sắp xếp lịch hẹn tham vấn và hoàn tất yêu cầu", response));
     }
 }

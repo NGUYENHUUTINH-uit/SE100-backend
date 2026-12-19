@@ -20,10 +20,26 @@ public interface SurveyService {
     SurveyResponse approveSurvey(User user, Integer surveyId);
 
     /**
-     * Kích hoạt phiên bản bộ khảo sát làm phiên bản hoạt động chính thức.
+     * Kích hoạt phiên bản bộ khảo sát làm bộ khảo sát hoạt động duy nhất toàn hệ thống.
+     * Phương án A: CHỈ Quản trị viên (ADMIN) mới có quyền kích hoạt.
      * Chỉ kích hoạt được khi bộ khảo sát đã được phê duyệt.
      */
     SurveyResponse activateSurvey(User user, Integer surveyId);
+
+    /**
+     * Tắt kích hoạt bộ khảo sát đang hoạt động. CHỈ Quản trị viên (ADMIN) mới có quyền thực hiện.
+     */
+    SurveyResponse deactivateSurvey(User user, Integer surveyId);
+
+    /**
+     * Chỉnh sửa bộ khảo sát bản nháp (chưa phê duyệt). Dành cho Admin hoặc Chuyên viên.
+     */
+    SurveyResponse updateSurvey(User user, Integer surveyId, CreateSurveyRequest request);
+
+    /**
+     * Xóa mềm bộ khảo sát không đang kích hoạt. Dành cho Admin hoặc Chuyên viên.
+     */
+    void deleteSurvey(User user, Integer surveyId);
 
     /**
      * Lấy danh sách toàn bộ các bộ khảo sát (cả nháp và đã duyệt) dành cho nhân sự (Admin/Chuyên viên).

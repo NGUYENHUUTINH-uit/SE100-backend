@@ -217,8 +217,80 @@ class SurveyServiceImplTest {
         SurveyResponse response = surveyService.activateSurvey(adminUser, 10);
 
         assertThat(response.getIsActiveVersion()).isTrue();
-        verify(surveyRepository).deactivateOtherVersions("Khảo sát căng thẳng học đường", 10);
+        verify(surveyRepository).deactivateAllOtherActiveSurveys(10);
         verify(systemLogService).log(eq(adminUser), eq("SURVEY_ACTIVATE"), eq("Surveys"), eq(10), eq(LogResult.SUCCESS), anyString());
+    }
+
+    @Test
+    void activateSurvey_asCounselor_throwsAdminOnlyActivate_OptionA() {
+        assertThatThrownBy(() -> surveyService.activateSurvey(counselorUser, 10))
+                .isInstanceOf(AppException.class)
+                .extracting(ex -> ((AppException) ex).getErrorCode())
+                .isEqualTo(ErrorCode.ADMIN_ONLY_ACTIVATE);
+        verify(systemLogService).log(eq(counselorUser), eq("SURVEY_ACTIVATE"), eq("Surveys"), eq(10), eq(LogResult.DENIED), anyString());
+    }
+
+    @Test
+    void deactivateSurvey_asAdmin_success_andCounselorForbidden() {
+        Survey active = Survey.builder().surveyId(10).title("T").version("v1.0").isApproved(true).isActiveVersion(true).build();
+        when(surveyRepository.findBySurveyIdAndDeletedAtIsNull(10)).thenReturn(Optional.of(active));
+        when(surveyRepository.save(any(Survey.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        SurveyResponse res = surveyService.deactivateSurvey(adminUser, 10);
+        assertThat(res.getIsActiveVersion()).isFalse();
+        verify(systemLogService).log(eq(adminUser), eq("SURVEY_DEACTIVATE"), eq("Surveys"), eq(10), eq(LogResult.SUCCESS), anyString());
+
+        assertThatThrownBy(() -> surveyService.deactivateSurvey(counselorUser, 10))
+                .isInstanceOf(AppException.class)
+                .extracting(ex -> ((AppException) ex).getErrorCode())
+                .isEqualTo(ErrorCode.ADMIN_ONLY_ACTIVATE);
+    }
+
+    @Test
+    void updateSurvey_draftSuccess_andApprovedForbidden_andDuplicateForbidden() {
+        Survey draft = Survey.builder().surveyId(10).title("Cũ").version("v1.0").isApproved(false).build();
+        CreateSurveyRequest req = sampleRequest();
+        when(surveyRepository.findBySurveyIdAndDeletedAtIsNull(10)).thenReturn(Optional.of(draft));
+        when(surveyRepository.findByTitleAndVersionAndDeletedAtIsNullAndSurveyIdNot("Khảo sát căng thẳng học đường", "v1.0", 10))
+                .thenReturn(Optional.empty());
+        when(surveyRepository.save(any(Survey.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        SurveyResponse updated = surveyService.updateSurvey(adminUser, 10, req);
+        assertThat(updated.getTitle()).isEqualTo("Khảo sát căng thẳng học đường");
+        assertThat(updated.getUpdatedAt()).isNotNull();
+        verify(systemLogService).log(eq(adminUser), eq("SURVEY_UPDATE"), eq("Surveys"), eq(10), eq(LogResult.SUCCESS), anyString());
+
+        Survey approved = Survey.builder().surveyId(11).isApproved(true).build();
+        when(surveyRepository.findBySurveyIdAndDeletedAtIsNull(11)).thenReturn(Optional.of(approved));
+        assertThatThrownBy(() -> surveyService.updateSurvey(counselorUser, 11, req))
+                .isInstanceOf(AppException.class)
+                .extracting(ex -> ((AppException) ex).getErrorCode())
+                .isEqualTo(ErrorCode.SURVEY_EDIT_APPROVED_FORBIDDEN);
+
+        when(surveyRepository.findByTitleAndVersionAndDeletedAtIsNullAndSurveyIdNot("Khảo sát căng thẳng học đường", "v1.0", 10))
+                .thenReturn(Optional.of(Survey.builder().surveyId(99).build()));
+        assertThatThrownBy(() -> surveyService.updateSurvey(counselorUser, 10, req))
+                .isInstanceOf(AppException.class)
+                .extracting(ex -> ((AppException) ex).getErrorCode())
+                .isEqualTo(ErrorCode.SURVEY_ALREADY_EXISTS);
+    }
+
+    @Test
+    void deleteSurvey_inactiveSuccess_andActiveForbidden() {
+        Survey inactive = Survey.builder().surveyId(10).title("T").version("v1.0").isActiveVersion(false).build();
+        when(surveyRepository.findBySurveyIdAndDeletedAtIsNull(10)).thenReturn(Optional.of(inactive));
+        when(surveyRepository.save(any(Survey.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        surveyService.deleteSurvey(counselorUser, 10);
+        assertThat(inactive.getDeletedAt()).isNotNull();
+        verify(systemLogService).log(eq(counselorUser), eq("SURVEY_DELETE"), eq("Surveys"), eq(10), eq(LogResult.SUCCESS), anyString());
+
+        Survey active = Survey.builder().surveyId(12).isActiveVersion(true).build();
+        when(surveyRepository.findBySurveyIdAndDeletedAtIsNull(12)).thenReturn(Optional.of(active));
+        assertThatThrownBy(() -> surveyService.deleteSurvey(adminUser, 12))
+                .isInstanceOf(AppException.class)
+                .extracting(ex -> ((AppException) ex).getErrorCode())
+                .isEqualTo(ErrorCode.SURVEY_DELETE_ACTIVE_FORBIDDEN);
     }
 
     private String json(Object value) {
@@ -274,7 +346,7 @@ class SurveyServiceImplTest {
                 .isInstanceOf(AppException.class)
                 .extracting(ex -> ((AppException) ex).getErrorCode())
                 .isEqualTo(ErrorCode.SURVEY_INVALID_SCORING);
-        verify(surveyRepository, org.mockito.Mockito.never()).deactivateOtherVersions(anyString(), any());
+        verify(surveyRepository, org.mockito.Mockito.never()).deactivateAllOtherActiveSurveys(any());
     }
 
     @Test

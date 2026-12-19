@@ -28,6 +28,7 @@ import com.se100.se100backend.service.AdminUserService;
 import com.se100.se100backend.service.RefreshTokenService;
 import com.se100.se100backend.service.StaffPushService;
 import com.se100.se100backend.service.SystemLogService;
+import com.se100.se100backend.service.UserAvatarService;
 import com.se100.se100backend.util.TemporaryPasswordGenerator;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationEventPublisher;
@@ -466,12 +467,29 @@ public class AdminUserServiceImpl implements AdminUserService {
     }
 
     /** Lấy họ tên theo lô để tránh N+1 truy vấn trên mỗi trang */
+    private UserAvatarService userAvatarService;
+    private CounselorRatingRepository counselorRatingRepository;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setUserAvatarService(UserAvatarService userAvatarService) {
+        this.userAvatarService = userAvatarService;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setCounselorRatingRepository(CounselorRatingRepository counselorRatingRepository) {
+        this.counselorRatingRepository = counselorRatingRepository;
+    }
+
     private List<UserSummaryResponse> toSummaries(List<User> users) {
         Map<Integer, String> names = resolveFullNames(users);
+        Map<Integer, String> avatars = userAvatarService != null
+                ? userAvatarService.resolveAvatarUrls(users.stream().map(User::getUserId).toList())
+                : Map.of();
         return users.stream().map(user -> UserSummaryResponse.builder()
                 .userId(user.getUserId())
                 .username(user.getUsername())
                 .fullName(names.get(user.getUserId()))
+                .avatarUrl(avatars.get(user.getUserId()))
                 .role(user.getRole())
                 .status(user.getStatus())
                 .createdAt(user.getCreatedAt())
@@ -509,6 +527,7 @@ public class AdminUserServiceImpl implements AdminUserService {
         UserDetailResponse.UserDetailResponseBuilder builder = UserDetailResponse.builder()
                 .userId(user.getUserId())
                 .username(user.getUsername())
+                .avatarUrl(userAvatarService != null ? userAvatarService.resolveAvatarUrl(user.getUserId()) : null)
                 .role(user.getRole())
                 .status(user.getStatus())
                 .createdAt(user.getCreatedAt())
@@ -516,19 +535,37 @@ public class AdminUserServiceImpl implements AdminUserService {
                 .deletedAt(user.getDeletedAt());
 
         switch (user.getRole()) {
-            case COUNSELOR -> counselorRepository.findById(user.getUserId()).ifPresent(counselor -> builder
-                    .fullName(counselor.getFullName())
-                    .specialization(counselor.getSpecialization())
-                    .internalPhone(counselor.getInternalPhone()));
+            case COUNSELOR -> {
+                counselorRepository.findById(user.getUserId()).ifPresent(counselor -> builder
+                        .fullName(counselor.getFullName())
+                        .specialization(counselor.getSpecialization())
+                        .internalPhone(counselor.getInternalPhone()));
+                if (counselorRatingRepository != null) {
+                    counselorRatingRepository.findAggregatesByCounselorIds(List.of(user.getUserId()))
+                            .stream().findFirst().ifPresent(agg -> {
+                                long cnt = agg.getRatingCount() != null ? agg.getRatingCount() : 0L;
+                                Double avg = (cnt > 0 && agg.getAverageRating() != null)
+                                        ? Math.round(agg.getAverageRating() * 10.0) / 10.0
+                                        : null;
+                                builder.averageRating(avg).ratingCount(cnt);
+                            });
+                }
+            }
             case STUDENT -> studentRepository.findById(user.getUserId()).ifPresent(student -> builder
                     .fullName(student.getFullName())
                     .studentCode(student.getStudentCode())
                     .email(student.getEmail())
+                    .personalEmail(student.getPersonalEmail())
                     .isEmailVerified(student.getIsEmailVerified())
                     .phoneNumber(student.getPhoneNumber())
                     .isPhoneVerified(student.getIsPhoneVerified())
+                    .dateOfBirth(student.getDateOfBirth())
+                    .gender(student.getGender())
+                    .university(student.getUniversity())
                     .faculty(student.getFaculty())
-                    .major(student.getMajor()));
+                    .major(student.getMajor())
+                    .admissionYear(student.getAdmissionYear())
+                    .currentAddress(student.getCurrentAddress()));
             case CONTACT -> {
                 List<EmergencyContact> links = emergencyContactRepository.findActiveByUserId(user.getUserId());
                 links.stream().findFirst().map(EmergencyContact::getFullName).ifPresent(builder::fullName);

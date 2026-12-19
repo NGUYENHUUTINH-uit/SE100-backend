@@ -21,6 +21,9 @@ import java.util.List;
 @RequiredArgsConstructor
 public class StudentNotificationServiceImpl implements StudentNotificationService {
 
+    private static final List<NotificationType> STUDENT_INBOX_TYPES =
+            List.of(NotificationType.APPOINTMENT, NotificationType.SUPPORT_REQUEST);
+
     private final NotificationRepository notificationRepository;
 
     @Override
@@ -28,13 +31,13 @@ public class StudentNotificationServiceImpl implements StudentNotificationServic
     public StudentNotificationsResponse listMyNotifications(User studentUser) {
         Integer userId = studentUser.getUserId();
         List<StudentNotificationItemResponse> items = notificationRepository
-                .findTop20ByRecipientUserUserIdAndTypeOrderByCreatedAtDescNotificationIdDesc(
-                        userId, NotificationType.APPOINTMENT)
+                .findTop20ByRecipientUserUserIdAndTypeInOrderByCreatedAtDescNotificationIdDesc(
+                        userId, STUDENT_INBOX_TYPES)
                 .stream()
                 .map(StudentNotificationServiceImpl::toResponse)
                 .toList();
-        long unreadCount = notificationRepository.countByRecipientUserUserIdAndTypeAndReadAtIsNull(
-                userId, NotificationType.APPOINTMENT);
+        long unreadCount = notificationRepository.countByRecipientUserUserIdAndTypeInAndReadAtIsNull(
+                userId, STUDENT_INBOX_TYPES);
 
         return StudentNotificationsResponse.builder()
                 .unreadCount(unreadCount)
@@ -46,8 +49,8 @@ public class StudentNotificationServiceImpl implements StudentNotificationServic
     @Transactional
     public StudentNotificationItemResponse markAsRead(User studentUser, Integer notificationId) {
         Notification notification = notificationRepository
-                .findByNotificationIdAndRecipientUserUserIdAndType(
-                        notificationId, studentUser.getUserId(), NotificationType.APPOINTMENT)
+                .findByNotificationIdAndRecipientUserUserIdAndTypeIn(
+                        notificationId, studentUser.getUserId(), STUDENT_INBOX_TYPES)
                 .orElseThrow(() -> new AppException(ErrorCode.NOTIFICATION_NOT_FOUND));
 
         if (notification.getReadAt() == null) {
@@ -60,18 +63,23 @@ public class StudentNotificationServiceImpl implements StudentNotificationServic
     @Override
     @Transactional
     public void markAllAsRead(User studentUser) {
-        notificationRepository.markAllAsRead(
-                studentUser.getUserId(), NotificationType.APPOINTMENT, LocalDateTime.now(TimeConfig.DEFAULT_ZONE));
+        notificationRepository.markAllAsReadByTypes(
+                studentUser.getUserId(), STUDENT_INBOX_TYPES, LocalDateTime.now(TimeConfig.DEFAULT_ZONE));
     }
 
     private static StudentNotificationItemResponse toResponse(Notification n) {
         Integer appointmentId = n.getAppointment() != null ? n.getAppointment().getAppointmentId() : null;
+        Integer requestId = n.getRequest() != null ? n.getRequest().getRequestId() : null;
+        boolean isSupportReq = n.getType() == NotificationType.SUPPORT_REQUEST;
         return StudentNotificationItemResponse.builder()
                 .notificationId(n.getNotificationId())
                 .appointmentId(appointmentId)
+                .requestId(requestId)
                 .type(n.getType())
-                .title(n.getTitle() != null ? n.getTitle() : "Cập nhật lịch hẹn tham vấn")
-                .body(n.getBody() != null ? n.getBody() : "Lịch hẹn tham vấn của bạn vừa được cập nhật.")
+                .title(n.getTitle() != null ? n.getTitle()
+                        : (isSupportReq ? "Cập nhật yêu cầu hỗ trợ" : "Cập nhật lịch hẹn tham vấn"))
+                .body(n.getBody() != null ? n.getBody()
+                        : (isSupportReq ? "Yêu cầu hỗ trợ của bạn vừa được cập nhật." : "Lịch hẹn tham vấn của bạn vừa được cập nhật."))
                 .status(n.getStatus())
                 .isRead(n.getReadAt() != null)
                 .createdAt(n.getCreatedAt())

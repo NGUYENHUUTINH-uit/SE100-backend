@@ -14,8 +14,10 @@ import com.se100.se100backend.repository.SessionNoteVersionRepository;
 import com.se100.se100backend.repository.StudentRepository;
 import com.se100.se100backend.repository.SupportProfileRepository;
 import com.se100.se100backend.service.StudentSupportProfileService;
+import com.se100.se100backend.service.UserAvatarService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -38,6 +40,12 @@ public class StudentSupportProfileServiceImpl implements StudentSupportProfileSe
     private final SupportProfileRepository supportProfileRepository;
     private final CounselingSessionRepository counselingSessionRepository;
     private final SessionNoteVersionRepository sessionNoteVersionRepository;
+    private UserAvatarService userAvatarService;
+
+    @Autowired(required = false)
+    public void setUserAvatarService(UserAvatarService userAvatarService) {
+        this.userAvatarService = userAvatarService;
+    }
 
     @Override
     @Transactional(readOnly = true)
@@ -84,10 +92,12 @@ public class StudentSupportProfileServiceImpl implements StudentSupportProfileSe
         SupportProfile profile = profileOpt.get();
         boolean isActive = profile.getStatus() == ProfileStatus.IN_PROGRESS;
 
+        Integer counselorId = profile.getAssignedCounselor().getCounselorId();
         return StudentActiveSupportProfileResponse.builder()
                 .hasActiveProfile(isActive)
                 .profileId(profile.getProfileId())
                 .counselorName(profile.getAssignedCounselor().getFullName())
+                .counselorAvatarUrl(userAvatarService != null ? userAvatarService.resolveAvatarUrl(counselorId) : null)
                 .assignedDate(profile.getReceivedDate().format(DATE_FMT))
                 .status(isActive ? "Đang hỗ trợ" : "Đã hoàn thành")
                 .summary(profile.getSummary())

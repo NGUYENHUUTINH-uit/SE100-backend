@@ -18,6 +18,7 @@ public interface CounselingSessionRepository extends JpaRepository<CounselingSes
             JOIN FETCH cs.profile p
             JOIN FETCH cs.student s
             JOIN FETCH cs.createdBy cb
+            LEFT JOIN FETCH cs.followUpAppointment fu
             WHERE a.appointmentId = :appointmentId AND cs.deletedAt IS NULL
             """)
     Optional<CounselingSession> findByAppointmentIdWithDetails(@Param("appointmentId") Integer appointmentId);

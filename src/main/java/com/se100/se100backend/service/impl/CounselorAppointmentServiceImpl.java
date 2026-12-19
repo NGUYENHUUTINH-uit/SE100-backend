@@ -20,14 +20,19 @@ import com.se100.se100backend.repository.CounselorRepository;
 import com.se100.se100backend.service.AppointmentExpirationService;
 import com.se100.se100backend.service.CounselorAppointmentService;
 import com.se100.se100backend.service.SystemLogService;
+import com.se100.se100backend.service.UserAvatarService;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 @Service
 @RequiredArgsConstructor
@@ -43,6 +48,12 @@ public class CounselorAppointmentServiceImpl implements CounselorAppointmentServ
     private final AppointmentExpirationService appointmentExpirationService;
     private final SystemLogService systemLogService;
     private final ApplicationEventPublisher eventPublisher;
+    private UserAvatarService userAvatarService;
+
+    @Autowired(required = false)
+    public void setUserAvatarService(UserAvatarService userAvatarService) {
+        this.userAvatarService = userAvatarService;
+    }
 
     @Override
     @Transactional
@@ -52,9 +63,44 @@ public class CounselorAppointmentServiceImpl implements CounselorAppointmentServ
         List<Appointment> appointments = status != null
                 ? appointmentRepository.findAllForCounselorByStatus(counselor.getCounselorId(), status)
                 : appointmentRepository.findAllForCounselor(counselor.getCounselorId());
-        return appointments.stream()
+        List<CounselorAppointmentResponse> responses = appointments.stream()
                 .map(ap -> toResponse(ap, counselor.getCounselorId()))
                 .toList();
+        attachAvatars(responses);
+        return responses;
+    }
+
+    private void attachAvatars(List<CounselorAppointmentResponse> responses) {
+        if (userAvatarService == null || responses.isEmpty()) {
+            return;
+        }
+        Set<Integer> ids = new HashSet<>();
+        for (CounselorAppointmentResponse r : responses) {
+            if (r.getStudent() != null && r.getStudent().getStudentId() != null) {
+                ids.add(r.getStudent().getStudentId());
+            }
+            if (r.getCounselor() != null && r.getCounselor().getCounselorId() != null) {
+                ids.add(r.getCounselor().getCounselorId());
+            }
+            if (r.getSubstitute() != null && r.getSubstitute().getCounselorId() != null) {
+                ids.add(r.getSubstitute().getCounselorId());
+            }
+        }
+        if (ids.isEmpty()) {
+            return;
+        }
+        Map<Integer, String> avatars = userAvatarService.resolveAvatarUrls(ids);
+        for (CounselorAppointmentResponse r : responses) {
+            if (r.getStudent() != null) {
+                r.getStudent().setAvatarUrl(avatars.get(r.getStudent().getStudentId()));
+            }
+            if (r.getCounselor() != null) {
+                r.getCounselor().setAvatarUrl(avatars.get(r.getCounselor().getCounselorId()));
+            }
+            if (r.getSubstitute() != null) {
+                r.getSubstitute().setAvatarUrl(avatars.get(r.getSubstitute().getCounselorId()));
+            }
+        }
     }
 
     @Override

@@ -6,5 +6,6 @@ public enum NotificationType {
     OVERDUE_ESCALATION,  // Leo thang quá hạn sau 8 phút
     CONTACT_ALERT,       // Cảnh báo tới người liên hệ
     APPOINTMENT,
-    RECONTACT_REMINDER
+    RECONTACT_REMINDER,
+    SUPPORT_REQUEST
 }
