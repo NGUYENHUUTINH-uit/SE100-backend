@@ -1,14 +1,21 @@
 package com.se100.se100backend.service.impl;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.se100.se100backend.dto.appointment.CounselorAppointmentResponse;
+import com.se100.se100backend.dto.support.CloseSupportRequestDto;
 import com.se100.se100backend.dto.support.CounselorSupportRequestResponse;
+import com.se100.se100backend.dto.support.ScheduleFromRequestDto;
+import com.se100.se100backend.entity.Appointment;
 import com.se100.se100backend.entity.Counselor;
+import com.se100.se100backend.entity.CounselorAvailability;
 import com.se100.se100backend.entity.RequestAction;
 import com.se100.se100backend.entity.Student;
+import com.se100.se100backend.entity.SupportProfile;
 import com.se100.se100backend.entity.SupportRequest;
 import com.se100.se100backend.entity.Survey;
 import com.se100.se100backend.entity.SurveyResult;
 import com.se100.se100backend.entity.User;
+import com.se100.se100backend.enums.AppointmentStatus;
 import com.se100.se100backend.enums.IssueGroup;
 import com.se100.se100backend.enums.LogResult;
 import com.se100.se100backend.enums.RequestSource;
@@ -16,13 +23,18 @@ import com.se100.se100backend.enums.RequestStatus;
 import com.se100.se100backend.enums.SurveyResultStatus;
 import com.se100.se100backend.enums.UserRole;
 import com.se100.se100backend.enums.UserStatus;
+import com.se100.se100backend.event.AppointmentStatusChangedEvent;
+import com.se100.se100backend.event.SupportRequestUpdatedEvent;
 import com.se100.se100backend.exception.AppException;
 import com.se100.se100backend.exception.ErrorCode;
+import com.se100.se100backend.repository.AppointmentRepository;
+import com.se100.se100backend.repository.CounselorAvailabilityRepository;
 import com.se100.se100backend.repository.CounselorRepository;
 import com.se100.se100backend.repository.RequestActionRepository;
 import com.se100.se100backend.repository.SupportRequestRepository;
 import com.se100.se100backend.repository.SurveyResultRepository;
 import com.se100.se100backend.service.SystemLogService;
+import org.springframework.context.ApplicationEventPublisher;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -62,6 +74,15 @@ class CounselorSupportRequestServiceImplTest {
     private RequestActionRepository requestActionRepository;
 
     @Mock
+    private CounselorAvailabilityRepository counselorAvailabilityRepository;
+
+    @Mock
+    private AppointmentRepository appointmentRepository;
+
+    @Mock
+    private ApplicationEventPublisher eventPublisher;
+
+    @Mock
     private SystemLogService systemLogService;
 
     private CounselorSupportRequestServiceImpl service;
@@ -82,6 +103,9 @@ class CounselorSupportRequestServiceImplTest {
                 supportProfileRepository,
                 surveyResultRepository,
                 requestActionRepository,
+                counselorAvailabilityRepository,
+                appointmentRepository,
+                eventPublisher,
                 systemLogService,
                 new ObjectMapper().findAndRegisterModules()
         );
@@ -511,5 +535,71 @@ class CounselorSupportRequestServiceImplTest {
                 .isEqualTo(ErrorCode.REQUEST_NOT_FOUND);
 
         verify(supportRequestRepository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void closeRequest_success_publishesClosedEvent_andRejectsNonAssignee() {
+        when(counselorRepository.findById(10)).thenReturn(Optional.of(counselorA));
+        SupportRequest req = SupportRequest.builder()
+                .requestId(50).requestCode("YC-CLOSE-50").student(student1)
+                .source(RequestSource.NORMAL).status(RequestStatus.ACKNOWLEDGED).assignedTo(counselorA).build();
+        when(supportRequestRepository.findByIdForUpdate(50)).thenReturn(Optional.of(req));
+        when(supportRequestRepository.saveAndFlush(any())).thenAnswer(inv -> inv.getArgument(0));
+        when(surveyResultRepository.findFirstByStudent_StudentIdAndDeletedAtIsNullOrderByCreatedAtDesc(101))
+                .thenReturn(Optional.empty());
+
+        CounselorSupportRequestResponse res = service.closeRequest(
+                counselorUserA, 50, CloseSupportRequestDto.builder().resolutionNote("Đã tư vấn qua điện thoại").build());
+        assertThat(res.getStatus()).isEqualTo(RequestStatus.CLOSED);
+        assertThat(res.getResolutionNote()).isEqualTo("Đã tư vấn qua điện thoại");
+        verify(eventPublisher).publishEvent(any(SupportRequestUpdatedEvent.class));
+
+        SupportRequest otherReq = SupportRequest.builder()
+                .requestId(51).requestCode("YC-51").student(student1)
+                .source(RequestSource.NORMAL).status(RequestStatus.ACKNOWLEDGED).assignedTo(counselorB).build();
+        when(supportRequestRepository.findByIdForUpdate(51)).thenReturn(Optional.of(otherReq));
+        assertThatThrownBy(() -> service.closeRequest(
+                counselorUserA, 51, CloseSupportRequestDto.builder().resolutionNote("Ghi chú").build()))
+                .isInstanceOf(AppException.class)
+                .extracting("errorCode").isEqualTo(ErrorCode.SOS_NOT_ASSIGNEE);
+    }
+
+    @Test
+    void scheduleFromRequest_insertsPendingThenConfirmed_closesRequest_andPublishesEvent() {
+        when(counselorRepository.findById(10)).thenReturn(Optional.of(counselorA));
+        SupportRequest req = SupportRequest.builder()
+                .requestId(60).requestCode("YC-SCHED-60").student(student1)
+                .source(RequestSource.NORMAL).status(RequestStatus.ACKNOWLEDGED).assignedTo(counselorA).build();
+        LocalDateTime start = LocalDateTime.now().plusDays(2);
+        CounselorAvailability slot = CounselorAvailability.builder()
+                .availabilityId(88).counselor(counselorA).startTime(start).endTime(start.plusMinutes(50))
+                .location("Phòng A1.201").build();
+        when(supportRequestRepository.findByIdForUpdate(60)).thenReturn(Optional.of(req));
+        when(counselorAvailabilityRepository.findById(88)).thenReturn(Optional.of(slot));
+        when(counselorAvailabilityRepository.findBookedIds(List.of(88))).thenReturn(List.of());
+        when(appointmentRepository.existsStudentOverlap(eq(101), any(), any(), any())).thenReturn(false);
+        when(supportProfileRepository.findFirstActiveByStudentId(101)).thenReturn(Optional.empty());
+        when(supportProfileRepository.saveAndFlush(any())).thenAnswer(inv -> {
+            SupportProfile p = inv.getArgument(0);
+            p.setProfileId(401);
+            return p;
+        });
+        List<AppointmentStatus> savedStatuses = new java.util.ArrayList<>();
+        when(appointmentRepository.saveAndFlush(any(Appointment.class))).thenAnswer(inv -> {
+            Appointment a = inv.getArgument(0);
+            savedStatuses.add(a.getStatus());
+            if (a.getAppointmentId() == null) a.setAppointmentId(701);
+            return a;
+        });
+        when(supportRequestRepository.saveAndFlush(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        CounselorAppointmentResponse ap = service.scheduleFromRequest(
+                counselorUserA, 60, ScheduleFromRequestDto.builder().availabilityId(88).note("Mang sổ tay").build());
+        assertThat(savedStatuses).containsExactly(AppointmentStatus.PENDING, AppointmentStatus.CONFIRMED);
+        assertThat(ap.getStatus()).isEqualTo(AppointmentStatus.CONFIRMED);
+        assertThat(req.getStatus()).isEqualTo(RequestStatus.CLOSED);
+        assertThat(req.getResolutionNote()).contains("Đã đặt lịch hẹn tham vấn lúc").contains("Mang sổ tay");
+        assertThat(req.getProfile().getProfileId()).isEqualTo(401);
+        verify(eventPublisher).publishEvent(any(AppointmentStatusChangedEvent.class));
     }
 }

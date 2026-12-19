@@ -9,6 +9,7 @@ import com.se100.se100backend.dto.session.SessionWorkspaceResponse;
 import com.se100.se100backend.entity.Appointment;
 import com.se100.se100backend.entity.CounselingSession;
 import com.se100.se100backend.entity.Counselor;
+import com.se100.se100backend.entity.CounselorAvailability;
 import com.se100.se100backend.entity.SessionNoteVersion;
 import com.se100.se100backend.entity.SupportPlan;
 import com.se100.se100backend.entity.SupportProfile;
@@ -16,10 +17,12 @@ import com.se100.se100backend.entity.User;
 import com.se100.se100backend.enums.AppointmentStatus;
 import com.se100.se100backend.enums.LogResult;
 import com.se100.se100backend.enums.ProfileStatus;
+import com.se100.se100backend.event.AppointmentStatusChangedEvent;
 import com.se100.se100backend.exception.AppException;
 import com.se100.se100backend.exception.ErrorCode;
 import com.se100.se100backend.repository.AppointmentRepository;
 import com.se100.se100backend.repository.CounselingSessionRepository;
+import com.se100.se100backend.repository.CounselorAvailabilityRepository;
 import com.se100.se100backend.repository.CounselorRepository;
 import com.se100.se100backend.repository.SessionNoteVersionRepository;
 import com.se100.se100backend.repository.SupportPlanRepository;
@@ -27,6 +30,7 @@ import com.se100.se100backend.repository.SupportProfileRepository;
 import com.se100.se100backend.service.CounselingSessionService;
 import com.se100.se100backend.service.SystemLogService;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
@@ -46,10 +50,12 @@ public class CounselingSessionServiceImpl implements CounselingSessionService {
 
     private final AppointmentRepository appointmentRepository;
     private final CounselorRepository counselorRepository;
+    private final CounselorAvailabilityRepository counselorAvailabilityRepository;
     private final CounselingSessionRepository counselingSessionRepository;
     private final SessionNoteVersionRepository sessionNoteVersionRepository;
     private final SupportProfileRepository supportProfileRepository;
     private final SupportPlanRepository supportPlanRepository;
+    private final ApplicationEventPublisher eventPublisher;
     private final SystemLogService systemLogService;
 
     @Override
@@ -75,7 +81,8 @@ public class CounselingSessionServiceImpl implements CounselingSessionService {
                 ? counselor.getCounselorId().equals(session.getCreatedBy().getCounselorId())
                 : (appointment.getStatus() == AppointmentStatus.CONFIRMED || appointment.getStatus() == AppointmentStatus.COMPLETED);
 
-        return buildWorkspaceResponse(appointment, counselor.getCounselorId(), session, versionsDesc, canEdit, latestPlan);
+        return buildWorkspaceResponse(appointment, counselor.getCounselorId(), session, versionsDesc, canEdit, latestPlan,
+                resolveFollowUpDto(session, counselor.getCounselorId()));
     }
 
     @Override
@@ -137,9 +144,29 @@ public class CounselingSessionServiceImpl implements CounselingSessionService {
         List<SessionNoteVersion> previousDesc = sessionNoteVersionRepository.findAllBySessionIdOrderByVersionDesc(session.getSessionId());
         int nextVersion = previousDesc.isEmpty() ? 1 : previousDesc.get(0).getVersion() + 1;
 
+        String requestedPlan = trimToNull(request.getFollowUpPlan());
         LocalDateTime nextAppointmentDateTime = request.getNextAppointmentDate() != null
                 ? request.getNextAppointmentDate().atTime(9, 0)
                 : null;
+        LocalDate requestedNextDate = request.getNextAppointmentDate();
+        Appointment followUp = session.getFollowUpAppointment();
+
+        if (request.getNextAvailabilityId() != null) {
+            boolean matchesExisting = followUp != null
+                    && followUp.getDeletedAt() == null
+                    && followUp.getStatus() != AppointmentStatus.CANCELLED
+                    && followUp.getStatus() != AppointmentStatus.NO_SHOW
+                    && followUp.getAvailability() != null
+                    && request.getNextAvailabilityId().equals(followUp.getAvailability().getAvailabilityId());
+
+            if (!matchesExisting) {
+                followUp = bookFollowUpAppointment(counselor, appointment, profile, request.getNextAvailabilityId(), requestedPlan);
+                session.setFollowUpAppointment(followUp);
+                session = counselingSessionRepository.saveAndFlush(session);
+            }
+            nextAppointmentDateTime = followUp.getStartTime();
+            requestedNextDate = followUp.getStartTime().toLocalDate();
+        }
 
         SessionNoteVersion savedNote = sessionNoteVersionRepository.saveAndFlush(SessionNoteVersion.builder()
                 .session(session)
@@ -154,8 +181,6 @@ public class CounselingSessionServiceImpl implements CounselingSessionService {
         Optional<SupportPlan> latestPlanOpt = supportPlanRepository.findLatestByProfileId(profile.getProfileId());
         String latestPlanText = latestPlanOpt.map(SupportPlan::getPlan).orElse(null);
         LocalDate latestFollowUpDate = latestPlanOpt.map(SupportPlan::getNextFollowUpDate).orElse(null);
-        String requestedPlan = trimToNull(request.getFollowUpPlan());
-        LocalDate requestedNextDate = request.getNextAppointmentDate();
 
         boolean planChanged = requestedPlan != null && !requestedPlan.equals(latestPlanText);
         boolean dateChanged = requestedNextDate != null && !requestedNextDate.equals(latestFollowUpDate);
@@ -181,7 +206,70 @@ public class CounselingSessionServiceImpl implements CounselingSessionService {
         systemLogService.log(counselorUser, ACTION_SAVE_SESSION_NOTE, "Counseling_Sessions",
                 session.getSessionId(), LogResult.SUCCESS, "Phiên bản " + savedNote.getVersion());
 
-        return buildWorkspaceResponse(appointment, counselor.getCounselorId(), session, updatedDesc, true, latestPlanText);
+        return buildWorkspaceResponse(appointment, counselor.getCounselorId(), session, updatedDesc, true, latestPlanText,
+                resolveFollowUpDto(session, counselor.getCounselorId()));
+    }
+
+    private Appointment bookFollowUpAppointment(Counselor counselor,
+                                                Appointment currentAppointment,
+                                                SupportProfile profile,
+                                                Integer availabilityId,
+                                                String requestedPlan) {
+        LocalDateTime now = LocalDateTime.now(TimeConfig.DEFAULT_ZONE);
+        CounselorAvailability slot = counselorAvailabilityRepository.findById(availabilityId)
+                .filter(a -> a.getDeletedAt() == null)
+                .filter(a -> a.getCounselor() != null && counselor.getCounselorId().equals(a.getCounselor().getCounselorId()))
+                .orElseThrow(() -> new AppException(ErrorCode.AVAILABILITY_NOT_FOUND));
+
+        if (!slot.getStartTime().isAfter(now)) {
+            throw new AppException(ErrorCode.APPOINTMENT_TIME_INVALID);
+        }
+        if (!counselorAvailabilityRepository.findBookedIds(List.of(slot.getAvailabilityId())).isEmpty()) {
+            throw new AppException(ErrorCode.SLOT_ALREADY_BOOKED);
+        }
+        Integer studentId = currentAppointment.getStudent().getStudentId();
+        if (appointmentRepository.existsStudentOverlap(
+                studentId, slot.getStartTime(), slot.getEndTime(), AppointmentRepository.ACTIVE_STATUSES)) {
+            throw new AppException(ErrorCode.STUDENT_APPOINTMENT_OVERLAP);
+        }
+
+        String reason = "Lịch hẹn tiếp theo" + (requestedPlan != null ? ": " + requestedPlan : "");
+        // Bắt buộc insert PENDING trước rồi mới chuyển CONFIRMED để thỏa trigger fn_appointment_rules()
+        Appointment followUp = appointmentRepository.saveAndFlush(Appointment.builder()
+                .student(currentAppointment.getStudent())
+                .counselor(counselor)
+                .availability(slot)
+                .profile(profile)
+                .startTime(slot.getStartTime())
+                .endTime(slot.getEndTime())
+                .status(AppointmentStatus.PENDING)
+                .location(slot.getLocation())
+                .reason(reason)
+                .build());
+
+        followUp.setStatus(AppointmentStatus.CONFIRMED);
+        followUp.setConfirmedBy(counselor);
+        followUp.setConfirmedAt(now);
+        followUp = appointmentRepository.saveAndFlush(followUp);
+
+        eventPublisher.publishEvent(new AppointmentStatusChangedEvent(
+                followUp.getAppointmentId(),
+                studentId,
+                AppointmentStatusChangedEvent.Action.CONFIRMED,
+                followUp.getStartTime()
+        ));
+        return followUp;
+    }
+
+    private CounselorAppointmentResponse resolveFollowUpDto(CounselingSession session, Integer currentCounselorId) {
+        if (session == null || session.getFollowUpAppointment() == null) {
+            return null;
+        }
+        Appointment followUp = session.getFollowUpAppointment();
+        if (followUp.getAppointmentId() != null) {
+            followUp = appointmentRepository.findByIdWithCounselorDetails(followUp.getAppointmentId()).orElse(followUp);
+        }
+        return CounselorAppointmentServiceImpl.toResponse(followUp, currentCounselorId);
     }
 
     private SupportProfile resolveExistingProfile(CounselingSession session, Appointment appointment) {
@@ -217,7 +305,8 @@ public class CounselingSessionServiceImpl implements CounselingSessionService {
                                                                    CounselingSession session,
                                                                    List<SessionNoteVersion> versionsDesc,
                                                                    boolean canEdit,
-                                                                   String latestPlan) {
+                                                                   String latestPlan,
+                                                                   CounselorAppointmentResponse followUpDto) {
         CounselorAppointmentResponse appointmentDto = CounselorAppointmentServiceImpl.toResponse(appointment, currentCounselorId);
         CounselingSessionDetailResponse sessionDto = null;
 
@@ -246,6 +335,7 @@ public class CounselingSessionServiceImpl implements CounselingSessionService {
         return SessionWorkspaceResponse.builder()
                 .appointment(appointmentDto)
                 .session(sessionDto)
+                .followUpAppointment(followUpDto)
                 .canEdit(canEdit)
                 .latestPlan(latestPlan)
                 .build();

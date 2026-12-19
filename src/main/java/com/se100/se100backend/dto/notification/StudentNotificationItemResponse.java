@@ -13,6 +13,7 @@ import java.time.LocalDateTime;
 public class StudentNotificationItemResponse {
     Integer notificationId;
     Integer appointmentId;
+    Integer requestId;
     NotificationType type;
     String title;
     String body;

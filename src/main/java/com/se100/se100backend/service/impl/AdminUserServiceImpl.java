@@ -524,11 +524,17 @@ public class AdminUserServiceImpl implements AdminUserService {
                     .fullName(student.getFullName())
                     .studentCode(student.getStudentCode())
                     .email(student.getEmail())
+                    .personalEmail(student.getPersonalEmail())
                     .isEmailVerified(student.getIsEmailVerified())
                     .phoneNumber(student.getPhoneNumber())
                     .isPhoneVerified(student.getIsPhoneVerified())
+                    .dateOfBirth(student.getDateOfBirth())
+                    .gender(student.getGender())
+                    .university(student.getUniversity())
                     .faculty(student.getFaculty())
-                    .major(student.getMajor()));
+                    .major(student.getMajor())
+                    .admissionYear(student.getAdmissionYear())
+                    .currentAddress(student.getCurrentAddress()));
             case CONTACT -> {
                 List<EmergencyContact> links = emergencyContactRepository.findActiveByUserId(user.getUserId());
                 links.stream().findFirst().map(EmergencyContact::getFullName).ifPresent(builder::fullName);

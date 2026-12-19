@@ -35,4 +35,7 @@ public class SaveSessionRequest {
     String followUpPlan;
 
     LocalDate nextAppointmentDate;
+
+    /** ID suất trống (Counselor_Availability) để tự động đặt lịch hẹn tiếp theo ở trạng thái CONFIRMED */
+    Integer nextAvailabilityId;
 }

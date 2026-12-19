@@ -9,6 +9,7 @@ import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
 import java.time.LocalDateTime;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -20,12 +21,25 @@ public interface NotificationRepository extends JpaRepository<Notification, Inte
             NotificationType type
     );
 
+    List<Notification> findTop20ByRecipientUserUserIdAndTypeInOrderByCreatedAtDescNotificationIdDesc(
+            Integer recipientUserId,
+            Collection<NotificationType> types
+    );
+
     long countByRecipientUserUserIdAndTypeAndReadAtIsNull(Integer recipientUserId, NotificationType type);
+
+    long countByRecipientUserUserIdAndTypeInAndReadAtIsNull(Integer recipientUserId, Collection<NotificationType> types);
 
     Optional<Notification> findByNotificationIdAndRecipientUserUserIdAndType(
             Integer notificationId,
             Integer recipientUserId,
             NotificationType type
+    );
+
+    Optional<Notification> findByNotificationIdAndRecipientUserUserIdAndTypeIn(
+            Integer notificationId,
+            Integer recipientUserId,
+            Collection<NotificationType> types
     );
 
     @Modifying
@@ -39,6 +53,20 @@ public interface NotificationRepository extends JpaRepository<Notification, Inte
     int markAllAsRead(
             @Param("recipientUserId") Integer recipientUserId,
             @Param("type") NotificationType type,
+            @Param("readAt") LocalDateTime readAt
+    );
+
+    @Modifying
+    @Query("""
+            UPDATE Notification n
+            SET n.readAt = :readAt
+            WHERE n.recipientUser.userId = :recipientUserId
+              AND n.type IN :types
+              AND n.readAt IS NULL
+            """)
+    int markAllAsReadByTypes(
+            @Param("recipientUserId") Integer recipientUserId,
+            @Param("types") Collection<NotificationType> types,
             @Param("readAt") LocalDateTime readAt
     );
 }

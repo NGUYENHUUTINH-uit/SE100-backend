@@ -29,6 +29,7 @@ public class CounselorSupportRequestResponse {
     SeverityLevel severityLevel;
     String description;
     String contactPhone;
+    String resolutionNote;
     Integer profileId;
     StudentSummaryDto student;
     CounselorSummaryDto assignedTo;
@@ -130,6 +131,7 @@ public class CounselorSupportRequestResponse {
                 .severityLevel(request.getSeverityLevel())
                 .description(request.getDescription())
                 .contactPhone(request.getContactPhone())
+                .resolutionNote(request.getResolutionNote())
                 .profileId(request.getProfile() != null ? request.getProfile().getProfileId() : null)
                 .student(studentDto)
                 .assignedTo(counselorDto)

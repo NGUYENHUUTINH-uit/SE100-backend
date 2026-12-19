@@ -13,6 +13,7 @@ public class SessionWorkspaceResponse {
 
     CounselorAppointmentResponse appointment;
     CounselingSessionDetailResponse session;
+    CounselorAppointmentResponse followUpAppointment;
     boolean canEdit;
     String latestPlan;
 }

@@ -8,6 +8,7 @@ import com.se100.se100backend.enums.LogResult;
 import com.se100.se100backend.enums.ProfileStatus;
 import com.se100.se100backend.enums.UserRole;
 import com.se100.se100backend.enums.UserStatus;
+import com.se100.se100backend.event.AppointmentStatusChangedEvent;
 import com.se100.se100backend.exception.AppException;
 import com.se100.se100backend.exception.ErrorCode;
 import com.se100.se100backend.repository.*;
@@ -15,6 +16,7 @@ import com.se100.se100backend.service.SystemLogService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.InOrder;
+import org.springframework.context.ApplicationEventPublisher;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -30,10 +32,12 @@ class CounselingSessionServiceImplTest {
 
     private AppointmentRepository appointmentRepository;
     private CounselorRepository counselorRepository;
+    private CounselorAvailabilityRepository counselorAvailabilityRepository;
     private CounselingSessionRepository counselingSessionRepository;
     private SessionNoteVersionRepository sessionNoteVersionRepository;
     private SupportProfileRepository supportProfileRepository;
     private SupportPlanRepository supportPlanRepository;
+    private ApplicationEventPublisher eventPublisher;
     private SystemLogService systemLogService;
     private CounselingSessionServiceImpl service;
 
@@ -49,19 +53,23 @@ class CounselingSessionServiceImplTest {
     void setUp() {
         appointmentRepository = mock(AppointmentRepository.class);
         counselorRepository = mock(CounselorRepository.class);
+        counselorAvailabilityRepository = mock(CounselorAvailabilityRepository.class);
         counselingSessionRepository = mock(CounselingSessionRepository.class);
         sessionNoteVersionRepository = mock(SessionNoteVersionRepository.class);
         supportProfileRepository = mock(SupportProfileRepository.class);
         supportPlanRepository = mock(SupportPlanRepository.class);
+        eventPublisher = mock(ApplicationEventPublisher.class);
         systemLogService = mock(SystemLogService.class);
 
         service = new CounselingSessionServiceImpl(
                 appointmentRepository,
                 counselorRepository,
+                counselorAvailabilityRepository,
                 counselingSessionRepository,
                 sessionNoteVersionRepository,
                 supportProfileRepository,
                 supportPlanRepository,
+                eventPublisher,
                 systemLogService
         );
 
@@ -282,5 +290,56 @@ class CounselingSessionServiceImplTest {
         SessionWorkspaceResponse viewerResp = service.getWorkspace(otherCounselorUser, 100);
         assertThat(viewerResp.isCanEdit()).isFalse();
         assertThat(viewerResp.getLatestPlan()).isEqualTo("Theo dõi 2 tuần");
+    }
+
+    @Test
+    void saveSession_withNextAvailabilityId_booksConfirmedFollowUpAndAvoidsDuplicateOnEdit() {
+        Appointment ap = buildAppointment(AppointmentStatus.COMPLETED, LocalDateTime.now().minusHours(2));
+        SupportProfile profile = SupportProfile.builder().profileId(301).student(student).assignedCounselor(counselor)
+                .status(ProfileStatus.IN_PROGRESS).receivedDate(LocalDate.now()).build();
+        CounselingSession existingSession = CounselingSession.builder()
+                .sessionId(201).appointment(ap).profile(profile).student(student)
+                .sessionTime(ap.getStartTime()).createdBy(counselor).build();
+        ap.setProfile(profile);
+        ap.setSession(existingSession);
+
+        LocalDateTime nextStart = LocalDateTime.now().plusDays(5);
+        CounselorAvailability nextSlot = CounselorAvailability.builder()
+                .availabilityId(99).counselor(counselor).startTime(nextStart).endTime(nextStart.plusMinutes(50))
+                .location("Phòng B2.101").build();
+
+        when(appointmentRepository.findByIdWithCounselorDetails(100)).thenReturn(Optional.of(ap));
+        when(counselingSessionRepository.findByAppointmentIdWithDetails(100)).thenReturn(Optional.of(existingSession));
+        when(sessionNoteVersionRepository.findAllBySessionIdOrderByVersionDesc(201)).thenReturn(List.of());
+        when(supportPlanRepository.findLatestByProfileId(301)).thenReturn(Optional.empty());
+        when(counselorAvailabilityRepository.findById(99)).thenReturn(Optional.of(nextSlot));
+        when(counselorAvailabilityRepository.findBookedIds(List.of(99))).thenReturn(List.of());
+        when(appointmentRepository.existsStudentOverlap(eq(10), any(), any(), any())).thenReturn(false);
+
+        List<AppointmentStatus> statuses = new java.util.ArrayList<>();
+        when(appointmentRepository.saveAndFlush(any(Appointment.class))).thenAnswer(inv -> {
+            Appointment a = inv.getArgument(0);
+            statuses.add(a.getStatus());
+            if (a.getAppointmentId() == null) a.setAppointmentId(500);
+            return a;
+        });
+
+        SaveSessionRequest req = SaveSessionRequest.builder()
+                .content("Cần theo dõi thêm")
+                .followUpPlan("Hẹn lại buổi tham vấn tiếp theo")
+                .nextAvailabilityId(99)
+                .build();
+
+        SessionWorkspaceResponse first = service.saveSession(counselorUser, 100, req);
+        assertThat(statuses).containsExactly(AppointmentStatus.PENDING, AppointmentStatus.CONFIRMED);
+        assertThat(first.getFollowUpAppointment()).isNotNull();
+        assertThat(first.getFollowUpAppointment().getAppointmentId()).isEqualTo(500);
+        assertThat(first.getFollowUpAppointment().getStatus()).isEqualTo(AppointmentStatus.CONFIRMED);
+        verify(eventPublisher, times(1)).publishEvent(any(AppointmentStatusChangedEvent.class));
+
+        // Saving note again with same nextAvailabilityId reuses existing followUpAppointment
+        service.saveSession(counselorUser, 100, req);
+        verify(eventPublisher, times(1)).publishEvent(any(AppointmentStatusChangedEvent.class));
+        verify(appointmentRepository, times(2)).saveAndFlush(any(Appointment.class));
     }
 }
