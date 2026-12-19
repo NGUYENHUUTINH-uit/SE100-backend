@@ -34,10 +34,11 @@ public class StudentAppointmentController {
     @Operation(summary = "Suất còn trống (mặc định 14 ngày tới, tối đa 31 ngày), lọc theo chuyên viên nếu cần")
     @GetMapping("/available-slots")
     public ResponseEntity<ApiResponse<List<AvailableSlotResponse>>> availableSlots(
+            @AuthenticationPrincipal User student,
             @RequestParam(required = false) Integer counselorId,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime from,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime to) {
-        return ResponseEntity.ok(ApiResponse.success(appointmentService.findAvailableSlots(counselorId, from, to)));
+        return ResponseEntity.ok(ApiResponse.success(appointmentService.findAvailableSlots(student, counselorId, from, to)));
     }
 
     @Operation(summary = "Đặt lịch tham vấn (FR-18): lịch mới ở trạng thái PENDING chờ chuyên viên xác nhận")

@@ -38,8 +38,10 @@ import com.se100.se100backend.repository.SupportRequestRepository;
 import com.se100.se100backend.repository.SurveyResultRepository;
 import com.se100.se100backend.service.CounselorSupportRequestService;
 import com.se100.se100backend.service.SystemLogService;
+import com.se100.se100backend.service.UserAvatarService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -82,6 +84,12 @@ public class CounselorSupportRequestServiceImpl implements CounselorSupportReque
     private final ApplicationEventPublisher eventPublisher;
     private final SystemLogService systemLogService;
     private final ObjectMapper objectMapper;
+    private UserAvatarService userAvatarService;
+
+    @Autowired(required = false)
+    public void setUserAvatarService(UserAvatarService userAvatarService) {
+        this.userAvatarService = userAvatarService;
+    }
 
     @Override
     @Transactional(readOnly = true)
@@ -120,8 +128,18 @@ public class CounselorSupportRequestServiceImpl implements CounselorSupportReque
             }
         }
 
+        Map<Integer, String> avatars = userAvatarService != null
+                ? userAvatarService.resolveAvatarUrls(studentIds)
+                : Map.of();
+
         return filtered.stream()
-                .map(r -> toResponse(r, latestSurveyByStudent.get(r.getStudent().getStudentId())))
+                .map(r -> CounselorSupportRequestResponse.from(
+                        r, toLatestSurveySummary(latestSurveyByStudent.get(r.getStudent().getStudentId()))))
+                .peek(dto -> {
+                    if (dto.getStudent() != null) {
+                        dto.getStudent().setAvatarUrl(avatars.get(dto.getStudent().getStudentId()));
+                    }
+                })
                 .toList();
     }
 
@@ -476,7 +494,11 @@ public class CounselorSupportRequestServiceImpl implements CounselorSupportReque
     }
 
     private CounselorSupportRequestResponse toResponse(SupportRequest request, SurveyResult latestSurvey) {
-        return CounselorSupportRequestResponse.from(request, toLatestSurveySummary(latestSurvey));
+        CounselorSupportRequestResponse dto = CounselorSupportRequestResponse.from(request, toLatestSurveySummary(latestSurvey));
+        if (userAvatarService != null && dto.getStudent() != null && dto.getStudent().getStudentId() != null) {
+            dto.getStudent().setAvatarUrl(userAvatarService.resolveAvatarUrl(dto.getStudent().getStudentId()));
+        }
+        return dto;
     }
 
     private CounselorSupportRequestResponse.LatestSurveySummaryDto toLatestSurveySummary(SurveyResult sr) {

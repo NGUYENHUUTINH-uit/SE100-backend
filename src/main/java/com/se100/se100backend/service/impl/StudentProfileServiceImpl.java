@@ -11,9 +11,11 @@ import com.se100.se100backend.repository.StudentRepository;
 import com.se100.se100backend.repository.StudentRosterRepository;
 import com.se100.se100backend.service.StudentProfileService;
 import com.se100.se100backend.service.SystemLogService;
+import com.se100.se100backend.service.UserAvatarService;
 import com.se100.se100backend.util.PhoneNumberNormalizer;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
@@ -28,6 +30,12 @@ public class StudentProfileServiceImpl implements StudentProfileService {
     private final StudentRepository studentRepository;
     private final StudentRosterRepository rosterRepository;
     private final SystemLogService systemLogService;
+    private UserAvatarService userAvatarService;
+
+    @Autowired(required = false)
+    public void setUserAvatarService(UserAvatarService userAvatarService) {
+        this.userAvatarService = userAvatarService;
+    }
 
     private static final String TARGET = "Students";
     private static final String ACTION_VIEW = "STUDENT_PROFILE_VIEW";
@@ -162,6 +170,7 @@ public class StudentProfileServiceImpl implements StudentProfileService {
                 .major(student.getMajor())
                 .admissionYear(student.getAdmissionYear())
                 .currentAddress(student.getCurrentAddress())
+                .avatarUrl(userAvatarService != null ? userAvatarService.resolveAvatarUrl(student.getStudentId()) : null)
                 .build();
     }
 }

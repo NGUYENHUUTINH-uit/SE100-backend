@@ -48,6 +48,7 @@ public class CounselorSupportRequestResponse {
         Integer studentId;
         String studentCode;
         String fullName;
+        String avatarUrl;
         String faculty;
         String major;
         String phoneNumber;

@@ -8,19 +8,25 @@ import com.se100.se100backend.dto.appointment.CancelAppointmentRequest;
 import com.se100.se100backend.dto.appointment.RescheduleAppointmentRequest;
 import com.se100.se100backend.entity.Appointment;
 import com.se100.se100backend.entity.CounselorAvailability;
+import com.se100.se100backend.entity.CounselorRating;
 import com.se100.se100backend.entity.User;
 import com.se100.se100backend.enums.AppointmentStatus;
 import com.se100.se100backend.enums.LogResult;
+import com.se100.se100backend.enums.RatingTargetType;
 import com.se100.se100backend.enums.UserStatus;
 import com.se100.se100backend.exception.AppException;
 import com.se100.se100backend.exception.ErrorCode;
 import com.se100.se100backend.repository.AppointmentRepository;
 import com.se100.se100backend.repository.CounselorAvailabilityRepository;
+import com.se100.se100backend.repository.CounselorRatingRepository;
 import com.se100.se100backend.repository.StudentRepository;
+import com.se100.se100backend.repository.SupportProfileRepository;
 import com.se100.se100backend.service.AppointmentExpirationService;
 import com.se100.se100backend.service.StudentAppointmentService;
 import com.se100.se100backend.service.SystemLogService;
+import com.se100.se100backend.service.UserAvatarService;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -28,7 +34,12 @@ import org.springframework.util.StringUtils;
 
 import java.time.Duration;
 import java.time.LocalDateTime;
+import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
@@ -45,27 +56,90 @@ public class StudentAppointmentServiceImpl implements StudentAppointmentService 
     private final StudentRepository studentRepository;
     private final AppointmentExpirationService appointmentExpirationService;
     private final SystemLogService systemLogService;
+    private SupportProfileRepository supportProfileRepository;
+    private CounselorRatingRepository counselorRatingRepository;
+    private UserAvatarService userAvatarService;
+
+    @Autowired(required = false)
+    public void setSupportProfileRepository(SupportProfileRepository supportProfileRepository) {
+        this.supportProfileRepository = supportProfileRepository;
+    }
+
+    @Autowired(required = false)
+    public void setCounselorRatingRepository(CounselorRatingRepository counselorRatingRepository) {
+        this.counselorRatingRepository = counselorRatingRepository;
+    }
+
+    @Autowired(required = false)
+    public void setUserAvatarService(UserAvatarService userAvatarService) {
+        this.userAvatarService = userAvatarService;
+    }
 
     @Override
     @Transactional(readOnly = true)
     public List<AvailableSlotResponse> findAvailableSlots(Integer counselorId, LocalDateTime from, LocalDateTime to) {
+        return findAvailableSlots(null, counselorId, from, to);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<AvailableSlotResponse> findAvailableSlots(User student, Integer counselorId, LocalDateTime from, LocalDateTime to) {
         LocalDateTime now = LocalDateTime.now(TimeConfig.DEFAULT_ZONE);
         LocalDateTime rangeFrom = from != null ? from : now;
         LocalDateTime rangeTo = to != null ? to : rangeFrom.plus(DEFAULT_RANGE);
         if (!rangeTo.isAfter(rangeFrom) || Duration.between(rangeFrom, rangeTo).compareTo(MAX_RANGE) > 0) {
             throw new AppException(ErrorCode.INVALID_REQUEST, "Khoảng thời gian không hợp lệ (tối đa 31 ngày)");
         }
-        return availabilityRepository.findOpenForStudents(counselorId, now, rangeFrom, rangeTo,
-                        UserStatus.ACTIVE, AppointmentRepository.ACTIVE_STATUSES).stream()
-                .map(slot -> AvailableSlotResponse.builder()
-                        .availabilityId(slot.getAvailabilityId())
-                        .counselorId(slot.getCounselor().getCounselorId())
-                        .counselorName(slot.getCounselor().getFullName())
-                        .specialization(slot.getCounselor().getSpecialization())
-                        .startTime(slot.getStartTime())
-                        .endTime(slot.getEndTime())
-                        .location(slot.getLocation())
-                        .build())
+        List<CounselorAvailability> slots = availabilityRepository.findOpenForStudents(
+                counselorId, now, rangeFrom, rangeTo,
+                UserStatus.ACTIVE, AppointmentRepository.ACTIVE_STATUSES);
+
+        Integer assignedCounselorId = (student != null && supportProfileRepository != null)
+                ? supportProfileRepository.findFirstActiveByStudentId(student.getUserId())
+                        .map(p -> p.getAssignedCounselor().getCounselorId())
+                        .orElse(null)
+                : null;
+
+        Set<Integer> counselorIds = slots.stream()
+                .map(s -> s.getCounselor().getCounselorId())
+                .collect(Collectors.toSet());
+
+        Map<Integer, CounselorRatingRepository.CounselorAggregate> aggMap = new HashMap<>();
+        if (counselorRatingRepository != null && !counselorIds.isEmpty()) {
+            for (CounselorRatingRepository.CounselorAggregate agg : counselorRatingRepository.findAggregatesByCounselorIds(counselorIds)) {
+                aggMap.put(agg.getCounselorId(), agg);
+            }
+        }
+        Map<Integer, String> avatars = (userAvatarService != null && !counselorIds.isEmpty())
+                ? userAvatarService.resolveAvatarUrls(counselorIds)
+                : Map.of();
+
+        return slots.stream()
+                .map(slot -> {
+                    Integer cId = slot.getCounselor().getCounselorId();
+                    CounselorRatingRepository.CounselorAggregate agg = aggMap.get(cId);
+                    long ratingCount = (agg != null && agg.getRatingCount() != null) ? agg.getRatingCount() : 0L;
+                    Double avgRating = (ratingCount > 0 && agg.getAverageRating() != null)
+                            ? Math.round(agg.getAverageRating() * 10.0) / 10.0
+                            : null;
+                    return AvailableSlotResponse.builder()
+                            .availabilityId(slot.getAvailabilityId())
+                            .counselorId(cId)
+                            .counselorName(slot.getCounselor().getFullName())
+                            .counselorAvatarUrl(avatars.get(cId))
+                            .specialization(slot.getCounselor().getSpecialization())
+                            .assignedToCurrentStudent(assignedCounselorId != null && assignedCounselorId.equals(cId))
+                            .averageRating(avgRating)
+                            .ratingCount(ratingCount)
+                            .startTime(slot.getStartTime())
+                            .endTime(slot.getEndTime())
+                            .location(slot.getLocation())
+                            .build();
+                })
+                .sorted(Comparator
+                        .comparing((AvailableSlotResponse s) -> Boolean.TRUE.equals(s.getAssignedToCurrentStudent())).reversed()
+                        .thenComparing(AvailableSlotResponse::getStartTime)
+                        .thenComparing(AvailableSlotResponse::getCounselorId))
                 .toList();
     }
 
@@ -115,7 +189,33 @@ public class StudentAppointmentServiceImpl implements StudentAppointmentService 
         List<Appointment> appointments = scope == Scope.PAST
                 ? appointmentRepository.findPast(student.getUserId(), now, AppointmentRepository.ACTIVE_STATUSES_WITH_RESCHEDULE)
                 : appointmentRepository.findUpcoming(student.getUserId(), now, AppointmentRepository.ACTIVE_STATUSES_WITH_RESCHEDULE);
-        return appointments.stream().map(StudentAppointmentServiceImpl::toResponse).toList();
+        if (appointments.isEmpty()) {
+            return List.of();
+        }
+        Set<Integer> counselorIds = appointments.stream()
+                .map(ap -> ap.getCounselor().getCounselorId()).collect(Collectors.toSet());
+        Map<Integer, String> avatars = userAvatarService != null
+                ? userAvatarService.resolveAvatarUrls(counselorIds)
+                : Map.of();
+        Map<Integer, CounselorRating> ratings = new HashMap<>();
+        if (counselorRatingRepository != null) {
+            List<Integer> apIds = appointments.stream().map(Appointment::getAppointmentId).toList();
+            for (CounselorRating cr : counselorRatingRepository.findByStudentAndTargets(
+                    student.getUserId(), RatingTargetType.APPOINTMENT, apIds)) {
+                ratings.put(cr.getTargetId(), cr);
+            }
+        }
+        return appointments.stream().map(ap -> {
+            AppointmentResponse dto = toResponse(ap);
+            dto.setCounselorAvatarUrl(avatars.get(ap.getCounselor().getCounselorId()));
+            CounselorRating rating = ratings.get(ap.getAppointmentId());
+            dto.setCanRate(ap.getStatus() == AppointmentStatus.COMPLETED && rating == null);
+            if (rating != null) {
+                dto.setMyRatingStars(rating.getStars());
+                dto.setMyRatingComment(rating.getComment());
+            }
+            return dto;
+        }).toList();
     }
 
     @Override

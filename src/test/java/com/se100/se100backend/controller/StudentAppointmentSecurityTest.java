@@ -98,7 +98,7 @@ class StudentAppointmentSecurityTest {
     void availableSlotsFilterByCounselor() throws Exception {
         mockMvc.perform(get("/api/v1/students/me/appointments/available-slots").param("counselorId", "7").with(as(UserRole.STUDENT)))
                 .andExpect(status().isOk());
-        verify(appointmentService).findAvailableSlots(eq(7), any(), any());
+        verify(appointmentService).findAvailableSlots(any(), eq(7), any(), any());
     }
 
     @Test

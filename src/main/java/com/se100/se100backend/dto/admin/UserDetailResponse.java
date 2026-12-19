@@ -26,6 +26,7 @@ public class UserDetailResponse {
     Integer userId;
     String username;
     String fullName;
+    String avatarUrl;
     UserRole role;
     UserStatus status;
     LocalDateTime createdAt;
@@ -35,6 +36,8 @@ public class UserDetailResponse {
     // ---------- COUNSELOR ----------
     String specialization;
     String internalPhone;
+    Double averageRating;
+    Long ratingCount;
 
     // ---------- STUDENT ----------
     String studentCode;

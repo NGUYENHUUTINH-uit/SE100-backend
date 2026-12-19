@@ -27,4 +27,5 @@ public class StudentProfileResponse {
     String major;
     Integer admissionYear;
     String currentAddress;
+    String avatarUrl;
 }

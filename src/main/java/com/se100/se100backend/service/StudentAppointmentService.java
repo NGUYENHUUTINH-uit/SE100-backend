@@ -17,6 +17,10 @@ public interface StudentAppointmentService {
 
     List<AvailableSlotResponse> findAvailableSlots(Integer counselorId, LocalDateTime from, LocalDateTime to);
 
+    default List<AvailableSlotResponse> findAvailableSlots(User student, Integer counselorId, LocalDateTime from, LocalDateTime to) {
+        return findAvailableSlots(counselorId, from, to);
+    }
+
     /** Lịch mới ở trạng thái PENDING (chờ chuyên viên xác nhận) */
     AppointmentResponse book(User student, BookAppointmentRequest request);
 

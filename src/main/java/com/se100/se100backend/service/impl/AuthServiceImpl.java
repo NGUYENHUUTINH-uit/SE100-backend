@@ -27,6 +27,7 @@ import com.se100.se100backend.service.PasswordResetService;
 import com.se100.se100backend.service.RefreshTokenService;
 import com.se100.se100backend.service.StudentRegistrationService;
 import com.se100.se100backend.service.SystemLogService;
+import com.se100.se100backend.service.UserAvatarService;
 import com.se100.se100backend.util.PhoneNumberNormalizer;
 import jakarta.annotation.PostConstruct;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -76,6 +77,16 @@ public class AuthServiceImpl implements AuthService {
     private final SystemLogService systemLogService;
     private final DeviceTokenService deviceTokenService;
     private final ContactInvitationService contactInvitationService;
+    private UserAvatarService userAvatarService;
+
+    @Autowired(required = false)
+    public void setUserAvatarService(UserAvatarService userAvatarService) {
+        this.userAvatarService = userAvatarService;
+    }
+
+    private String resolveAvatarUrl(Integer userId) {
+        return userAvatarService != null ? userAvatarService.resolveAvatarUrl(userId) : null;
+    }
 
     /** Hash giả để so mật khẩu khi username không tồn tại, tránh lộ thông tin qua thời gian phản hồi */
     private String dummyPasswordHash;
@@ -315,7 +326,8 @@ public class AuthServiceImpl implements AuthService {
                 .userId(principal.getUserId())
                 .username(principal.getUsername())
                 .role(principal.getRole())
-                .status(principal.getStatus());
+                .status(principal.getStatus())
+                .avatarUrl(resolveAvatarUrl(principal.getUserId()));
 
         switch (principal.getRole()) {
             case COUNSELOR -> counselorRepository.findById(principal.getUserId()).ifPresent(counselor -> builder
@@ -434,7 +446,8 @@ public class AuthServiceImpl implements AuthService {
                 .refreshToken(refreshToken)
                 .userId(user.getUserId())
                 .username(user.getUsername())
-                .role(user.getRole());
+                .role(user.getRole())
+                .avatarUrl(resolveAvatarUrl(user.getUserId()));
 
         switch (user.getRole()) {
             case COUNSELOR -> counselorRepository.findById(user.getUserId())

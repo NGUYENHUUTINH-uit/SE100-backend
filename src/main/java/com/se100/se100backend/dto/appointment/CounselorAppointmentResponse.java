@@ -49,6 +49,7 @@ public class CounselorAppointmentResponse {
         Integer studentId;
         String studentCode;
         String fullName;
+        String avatarUrl;
         String faculty;
         String phoneNumber;
         Boolean isPhoneVerified;
@@ -62,5 +63,6 @@ public class CounselorAppointmentResponse {
     public static class CounselorSummaryDto {
         Integer counselorId;
         String fullName;
+        String avatarUrl;
     }
 }

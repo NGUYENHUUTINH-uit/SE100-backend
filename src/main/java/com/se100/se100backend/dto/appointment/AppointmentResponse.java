@@ -17,6 +17,7 @@ public class AppointmentResponse {
     AppointmentStatus status;
     Integer counselorId;
     String counselorName;
+    String counselorAvatarUrl;
     LocalDateTime startTime;
     LocalDateTime endTime;
     String location;
@@ -25,5 +26,8 @@ public class AppointmentResponse {
     String cancelledReason;
     LocalDateTime confirmedAt;
     LocalDateTime cancelledAt;
+    Boolean canRate;
+    Integer myRatingStars;
+    String myRatingComment;
     LocalDateTime createdAt;
 }
