@@ -271,6 +271,14 @@ public class CounselorSupportRequestServiceImpl implements CounselorSupportReque
             throw new AppException(ErrorCode.INVALID_REQUEST, "Nội dung phản hồi hoàn tất không được để trống");
         }
 
+        // Bắt buộc ghi Request_Actions trước khi chuyển CLOSED để thỏa trigger PostgreSQL fn_request_not_closed()
+        requestActionRepository.saveAndFlush(RequestAction.builder()
+                .request(request)
+                .actionType(ACTION_CLOSED)
+                .note("Chuyên viên " + counselor.getFullName() + " phản hồi và hoàn tất yêu cầu")
+                .performedBy(counselor)
+                .build());
+
         LocalDateTime now = LocalDateTime.now(TimeConfig.DEFAULT_ZONE);
         request.setStatus(RequestStatus.CLOSED);
         request.setClosedBy(counselor);
@@ -278,12 +286,6 @@ public class CounselorSupportRequestServiceImpl implements CounselorSupportReque
         request.setResolutionNote(resolutionNote);
 
         SupportRequest saved = supportRequestRepository.saveAndFlush(request);
-        requestActionRepository.save(RequestAction.builder()
-                .request(saved)
-                .actionType(ACTION_CLOSED)
-                .note("Chuyên viên " + counselor.getFullName() + " phản hồi và hoàn tất yêu cầu")
-                .performedBy(counselor)
-                .build());
 
         systemLogService.log(
                 counselorUser,
@@ -363,6 +365,14 @@ public class CounselorSupportRequestServiceImpl implements CounselorSupportReque
         appointment.setConfirmedAt(now);
         appointment = appointmentRepository.saveAndFlush(appointment);
 
+        // Bắt buộc ghi Request_Actions trước khi chuyển CLOSED để thỏa trigger PostgreSQL fn_request_not_closed()
+        requestActionRepository.saveAndFlush(RequestAction.builder()
+                .request(request)
+                .actionType(ACTION_SCHEDULED)
+                .note("Đặt lịch hẹn #" + appointment.getAppointmentId() + " và hoàn tất yêu cầu")
+                .performedBy(counselor)
+                .build());
+
         String resolutionNote = "Đã đặt lịch hẹn tham vấn lúc " + slot.getStartTime().format(TIME_DATE_FMT)
                 + (extraNote != null ? ". Ghi chú: " + extraNote : "");
         request.setStatus(RequestStatus.CLOSED);
@@ -370,13 +380,6 @@ public class CounselorSupportRequestServiceImpl implements CounselorSupportReque
         request.setClosedAt(now);
         request.setResolutionNote(resolutionNote);
         SupportRequest savedRequest = supportRequestRepository.saveAndFlush(request);
-
-        requestActionRepository.save(RequestAction.builder()
-                .request(savedRequest)
-                .actionType(ACTION_SCHEDULED)
-                .note("Đặt lịch hẹn #" + appointment.getAppointmentId() + " và hoàn tất yêu cầu")
-                .performedBy(counselor)
-                .build());
 
         systemLogService.log(
                 counselorUser,
