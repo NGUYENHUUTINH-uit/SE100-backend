@@ -2,10 +2,12 @@ package com.se100.se100backend.service.impl;
 
 import com.se100.se100backend.dto.support.CreateSupportRequest;
 import com.se100.se100backend.dto.support.SupportRequestResponse;
+import com.se100.se100backend.entity.Counselor;
 import com.se100.se100backend.entity.Student;
 import com.se100.se100backend.entity.SupportRequest;
 import com.se100.se100backend.entity.User;
 import com.se100.se100backend.enums.IssueGroup;
+import com.se100.se100backend.enums.RequestSource;
 import com.se100.se100backend.enums.RequestStatus;
 import com.se100.se100backend.enums.UserRole;
 import com.se100.se100backend.enums.UserStatus;
@@ -162,6 +164,34 @@ class SupportRequestServiceImplTest {
 
         assertThrows(AppException.class, () -> supportRequestService.createRequest(studentUserA, request));
         verifyNoInteractions(systemLogService);
+    }
+
+    @Test
+    void listMyRequests_marksManualAlertNotRatableAndClosedNormalRatable() {
+        Counselor cns = Counselor.builder().counselorId(200).fullName("ThS. Minh").build();
+        SupportRequest normalClosed = SupportRequest.builder()
+                .requestId(1).requestCode("YC-1").student(studentA).source(RequestSource.NORMAL)
+                .status(RequestStatus.CLOSED).assignedTo(cns).build();
+        SupportRequest sosClosed = SupportRequest.builder()
+                .requestId(2).requestCode("SOS-2").student(studentA).source(RequestSource.STUDENT_SOS)
+                .status(RequestStatus.CLOSED).assignedTo(cns).isFalseSos(false).build();
+        SupportRequest sosFalse = SupportRequest.builder()
+                .requestId(3).requestCode("SOS-3").student(studentA).source(RequestSource.STUDENT_SOS)
+                .status(RequestStatus.CLOSED).assignedTo(cns).isFalseSos(true).build();
+        SupportRequest manualClosed = SupportRequest.builder()
+                .requestId(4).requestCode("CB-4").student(studentA).source(RequestSource.COUNSELOR_INITIATED)
+                .status(RequestStatus.CLOSED).assignedTo(cns).build();
+
+        when(studentRepository.findById(101)).thenReturn(Optional.of(studentA));
+        when(supportRequestRepository.findAllByStudentAndDeletedAtIsNullOrderByCreatedAtDesc(studentA))
+                .thenReturn(List.of(normalClosed, sosClosed, sosFalse, manualClosed));
+
+        List<SupportRequestResponse> responses = supportRequestService.listMyRequests(studentUserA);
+        assertEquals(4, responses.size());
+        assertTrue(responses.get(0).getCanRate());
+        assertTrue(responses.get(1).getCanRate());
+        assertFalse(responses.get(2).getCanRate());
+        assertFalse(responses.get(3).getCanRate());
     }
 }
 

@@ -140,11 +140,14 @@ public class SupportRequestServiceImpl implements SupportRequestService {
 
         return requests.stream().map(r -> {
             SupportRequestResponse dto = SupportRequestResponse.from(r);
-            boolean isSos = r.getSource() == RequestSource.STUDENT_SOS;
-            CounselorRating rating = isSos ? sosRatings.get(r.getRequestId()) : normalRatings.get(r.getRequestId());
+            boolean isNormal = r.getSource() == RequestSource.NORMAL;
+            boolean isStudentSos = r.getSource() == RequestSource.STUDENT_SOS;
+            CounselorRating rating = isStudentSos
+                    ? sosRatings.get(r.getRequestId())
+                    : isNormal ? normalRatings.get(r.getRequestId()) : null;
             boolean eligible = r.getStatus() == RequestStatus.CLOSED
                     && r.getAssignedTo() != null
-                    && (!isSos || !Boolean.TRUE.equals(r.getIsFalseSos()));
+                    && (isNormal || (isStudentSos && !Boolean.TRUE.equals(r.getIsFalseSos())));
             dto.setCanRate(eligible && rating == null);
             if (rating != null) {
                 dto.setMyRatingStars(rating.getStars());
