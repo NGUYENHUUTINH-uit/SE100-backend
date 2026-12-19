@@ -35,6 +35,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
@@ -157,6 +158,51 @@ class SurveyControllerSecurityTest {
     void approveSurvey_asStudent_forbidden() throws Exception {
         mockMvc.perform(put("/api/v1/surveys/1/approve")
                         .with(as(UserRole.STUDENT)))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void activateAndDeactivateSurvey_optionARbac() throws Exception {
+        when(surveyService.activateSurvey(any(), eq(1))).thenReturn(SurveyResponse.builder().surveyId(1).isActiveVersion(true).build());
+        when(surveyService.deactivateSurvey(any(), eq(1))).thenReturn(SurveyResponse.builder().surveyId(1).isActiveVersion(false).build());
+
+        mockMvc.perform(put("/api/v1/surveys/1/activate").with(as(UserRole.ADMIN)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.isActiveVersion").value(true));
+        mockMvc.perform(put("/api/v1/surveys/1/activate").with(as(UserRole.COUNSELOR)))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(put("/api/v1/surveys/1/deactivate").with(as(UserRole.ADMIN)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.isActiveVersion").value(false));
+        mockMvc.perform(put("/api/v1/surveys/1/deactivate").with(as(UserRole.COUNSELOR)))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void updateAndDeleteSurvey_staffAllowed_studentForbidden() throws Exception {
+        when(surveyService.updateSurvey(any(), eq(1), any())).thenReturn(SurveyResponse.builder().surveyId(1).title("Updated").build());
+
+        mockMvc.perform(put("/api/v1/surveys/1")
+                        .with(as(UserRole.ADMIN))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(sampleRequest())))
+                .andExpect(status().isOk());
+        mockMvc.perform(put("/api/v1/surveys/1")
+                        .with(as(UserRole.COUNSELOR))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(sampleRequest())))
+                .andExpect(status().isOk());
+        mockMvc.perform(put("/api/v1/surveys/1")
+                        .with(as(UserRole.STUDENT))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(sampleRequest())))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(delete("/api/v1/surveys/1").with(as(UserRole.ADMIN)))
+                .andExpect(status().isOk());
+        mockMvc.perform(delete("/api/v1/surveys/1").with(as(UserRole.COUNSELOR)))
+                .andExpect(status().isOk());
+        mockMvc.perform(delete("/api/v1/surveys/1").with(as(UserRole.STUDENT)))
                 .andExpect(status().isForbidden());
     }
 

@@ -40,8 +40,11 @@ public class SurveyServiceImpl implements SurveyService {
     private static final String TARGET_ENTITY = "Surveys";
     private static final String TARGET_RESULT_ENTITY = "Survey_Results";
     private static final String ACTION_CREATE = "SURVEY_CREATE";
+    private static final String ACTION_UPDATE = "SURVEY_UPDATE";
+    private static final String ACTION_DELETE = "SURVEY_DELETE";
     private static final String ACTION_APPROVE = "SURVEY_APPROVE";
     private static final String ACTION_ACTIVATE = "SURVEY_ACTIVATE";
+    private static final String ACTION_DEACTIVATE = "SURVEY_DEACTIVATE";
     private static final String ACTION_SUBMIT = "SURVEY_SUBMIT";
 
     public static final String DISCLAIMER_TEXT =
@@ -118,6 +121,75 @@ public class SurveyServiceImpl implements SurveyService {
 
     @Override
     @Transactional
+    public SurveyResponse updateSurvey(User user, Integer surveyId, CreateSurveyRequest request) {
+        if (user.getRole() != UserRole.ADMIN && user.getRole() != UserRole.COUNSELOR) {
+            throw new AppException(ErrorCode.STAFF_ONLY);
+        }
+
+        Survey survey = surveyRepository.findBySurveyIdAndDeletedAtIsNull(surveyId)
+                .orElseThrow(() -> new AppException(ErrorCode.SURVEY_NOT_FOUND));
+
+        if (Boolean.TRUE.equals(survey.getIsApproved())) {
+            throw new AppException(ErrorCode.SURVEY_EDIT_APPROVED_FORBIDDEN);
+        }
+
+        String normalizedTitle = request.getTitle().trim();
+        String normalizedVersion = request.getVersion().trim();
+        if (surveyRepository.findByTitleAndVersionAndDeletedAtIsNullAndSurveyIdNot(
+                normalizedTitle, normalizedVersion, surveyId).isPresent()) {
+            throw new AppException(ErrorCode.SURVEY_ALREADY_EXISTS);
+        }
+
+        validateSurveyStructure(request.getQuestions(), request.getScoringRules());
+
+        String questionsJson;
+        String scoringRulesJson;
+        try {
+            questionsJson = objectMapper.writeValueAsString(request.getQuestions());
+            scoringRulesJson = objectMapper.writeValueAsString(request.getScoringRules());
+        } catch (JsonProcessingException e) {
+            log.error("Lỗi parse JSON câu hỏi hoặc quy tắc tính điểm: {}", e.getMessage());
+            throw new AppException(ErrorCode.SURVEY_INVALID_QUESTIONS);
+        }
+
+        survey.setTitle(normalizedTitle);
+        survey.setSource(request.getSource() != null ? request.getSource().trim() : null);
+        survey.setVersion(normalizedVersion);
+        survey.setQuestions(questionsJson);
+        survey.setScoringRules(scoringRulesJson);
+        survey.setUpdatedAt(LocalDateTime.now(TimeConfig.DEFAULT_ZONE));
+
+        Survey saved = surveyRepository.save(survey);
+        systemLogService.log(user, ACTION_UPDATE, TARGET_ENTITY, saved.getSurveyId(), LogResult.SUCCESS,
+                "Cập nhật bản nháp bộ khảo sát: " + saved.getTitle() + " " + saved.getVersion());
+
+        return toResponse(saved);
+    }
+
+    @Override
+    @Transactional
+    public void deleteSurvey(User user, Integer surveyId) {
+        if (user.getRole() != UserRole.ADMIN && user.getRole() != UserRole.COUNSELOR) {
+            throw new AppException(ErrorCode.STAFF_ONLY);
+        }
+
+        Survey survey = surveyRepository.findBySurveyIdAndDeletedAtIsNull(surveyId)
+                .orElseThrow(() -> new AppException(ErrorCode.SURVEY_NOT_FOUND));
+
+        if (Boolean.TRUE.equals(survey.getIsActiveVersion())) {
+            throw new AppException(ErrorCode.SURVEY_DELETE_ACTIVE_FORBIDDEN);
+        }
+
+        survey.setDeletedAt(LocalDateTime.now(TimeConfig.DEFAULT_ZONE));
+        survey.setIsActiveVersion(false);
+        surveyRepository.save(survey);
+
+        systemLogService.log(user, ACTION_DELETE, TARGET_ENTITY, survey.getSurveyId(), LogResult.SUCCESS,
+                "Xóa mềm bộ khảo sát: " + survey.getTitle() + " " + survey.getVersion());
+    }
+
+    @Override
+    @Transactional
     public SurveyResponse approveSurvey(User user, Integer surveyId) {
         // Quyết định số 4: CHỈ DUY NHẤT Chuyên viên tâm lý mới có thẩm quyền phê duyệt
         if (user.getRole() != UserRole.COUNSELOR) {
@@ -151,8 +223,11 @@ public class SurveyServiceImpl implements SurveyService {
     @Override
     @Transactional
     public SurveyResponse activateSurvey(User user, Integer surveyId) {
-        if (user.getRole() != UserRole.ADMIN && user.getRole() != UserRole.COUNSELOR) {
-            throw new AppException(ErrorCode.STAFF_ONLY);
+        // Phương án A: CHỈ Quản trị viên (ADMIN) mới có quyền kích hoạt bộ khảo sát
+        if (user.getRole() != UserRole.ADMIN) {
+            systemLogService.log(user, ACTION_ACTIVATE, TARGET_ENTITY, surveyId, LogResult.DENIED,
+                    "Từ chối quyền: Chỉ quản trị viên mới có quyền kích hoạt bộ khảo sát");
+            throw new AppException(ErrorCode.ADMIN_ONLY_ACTIVATE);
         }
 
         Survey survey = surveyRepository.findBySurveyIdAndDeletedAtIsNull(surveyId)
@@ -164,14 +239,38 @@ public class SurveyServiceImpl implements SurveyService {
         }
         ensureStoredStructureValid(survey);
 
-        // Hủy kích hoạt các phiên bản khác của cùng bộ đề
-        surveyRepository.deactivateOtherVersions(survey.getTitle(), survey.getSurveyId());
+        // Duy nhất 1 bộ khảo sát hoạt động trên toàn hệ thống
+        surveyRepository.deactivateAllOtherActiveSurveys(survey.getSurveyId());
 
         survey.setIsActiveVersion(true);
+        survey.setUpdatedAt(LocalDateTime.now(TimeConfig.DEFAULT_ZONE));
         Survey updated = surveyRepository.save(survey);
 
         systemLogService.log(user, ACTION_ACTIVATE, TARGET_ENTITY, updated.getSurveyId(), LogResult.SUCCESS,
-                "Kích hoạt phiên bản hoạt động: " + updated.getTitle() + " " + updated.getVersion());
+                "Kích hoạt bộ khảo sát hoạt động duy nhất toàn hệ thống: " + updated.getTitle() + " " + updated.getVersion());
+
+        return toResponse(updated);
+    }
+
+    @Override
+    @Transactional
+    public SurveyResponse deactivateSurvey(User user, Integer surveyId) {
+        // Phương án A: CHỈ Quản trị viên (ADMIN) mới có quyền tắt kích hoạt
+        if (user.getRole() != UserRole.ADMIN) {
+            systemLogService.log(user, ACTION_DEACTIVATE, TARGET_ENTITY, surveyId, LogResult.DENIED,
+                    "Từ chối quyền: Chỉ quản trị viên mới có quyền tắt kích hoạt bộ khảo sát");
+            throw new AppException(ErrorCode.ADMIN_ONLY_ACTIVATE);
+        }
+
+        Survey survey = surveyRepository.findBySurveyIdAndDeletedAtIsNull(surveyId)
+                .orElseThrow(() -> new AppException(ErrorCode.SURVEY_NOT_FOUND));
+
+        survey.setIsActiveVersion(false);
+        survey.setUpdatedAt(LocalDateTime.now(TimeConfig.DEFAULT_ZONE));
+        Survey updated = surveyRepository.save(survey);
+
+        systemLogService.log(user, ACTION_DEACTIVATE, TARGET_ENTITY, updated.getSurveyId(), LogResult.SUCCESS,
+                "Tắt kích hoạt bộ khảo sát: " + updated.getTitle() + " " + updated.getVersion());
 
         return toResponse(updated);
     }

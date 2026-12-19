@@ -15,6 +15,8 @@ public interface SurveyRepository extends JpaRepository<Survey, Integer> {
 
     Optional<Survey> findByTitleAndVersionAndDeletedAtIsNull(String title, String version);
 
+    Optional<Survey> findByTitleAndVersionAndDeletedAtIsNullAndSurveyIdNot(String title, String version, Integer surveyId);
+
     Optional<Survey> findBySurveyIdAndDeletedAtIsNull(Integer surveyId);
 
     List<Survey> findByDeletedAtIsNullOrderByCreatedAtDesc();
@@ -24,6 +26,6 @@ public interface SurveyRepository extends JpaRepository<Survey, Integer> {
     Optional<Survey> findFirstByIsApprovedTrueAndIsActiveVersionTrueAndDeletedAtIsNullOrderByCreatedAtDesc();
 
     @Modifying
-    @Query("UPDATE Survey s SET s.isActiveVersion = false WHERE s.title = :title AND s.surveyId != :activeId")
-    void deactivateOtherVersions(@Param("title") String title, @Param("activeId") Integer activeId);
+    @Query("UPDATE Survey s SET s.isActiveVersion = false WHERE s.surveyId != :activeId AND s.isActiveVersion = true AND s.deletedAt IS NULL")
+    void deactivateAllOtherActiveSurveys(@Param("activeId") Integer activeId);
 }
